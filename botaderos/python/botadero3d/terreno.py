@@ -94,6 +94,12 @@ def puntos_desde_dxf(ruta: str, capas: list[str] | None = None, paso: float = 5.
     if not bloques:
         raise ValueError("El DXF no tiene curvas, líneas, 3DFACE ni puntos utilizables"
                          + (f" en las capas {sorted(filtro)}" if filtro else "") + ".")
+    # Entidades completas en cota 0 (límites de área, marcos) junto a curvas con cota: se descartan
+    if any(np.ptp(b[:, 2]) > 0 or b[0, 2] != 0 for b in bloques):
+        cero = [b for b in bloques if not np.any(b[:, 2])]
+        if cero and len(cero) < len(bloques):
+            print(f"  Aviso: se omitieron {len(cero)} entidades con cota 0 (probables límites o marcos).")
+            bloques = [b for b in bloques if np.any(b[:, 2])]
     pts = np.vstack(bloques)
     pts = pts[np.isfinite(pts).all(axis=1)]
     if np.ptp(pts[:, 2]) == 0:

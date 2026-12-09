@@ -147,3 +147,32 @@ def _alertas(r: Resultado, p: Parametros) -> list[str]:
     if p.volumen_requerido and abs(r.volumen - p.volumen_requerido) / p.volumen_requerido > 0.02:
         a.append(f"VOLUMEN: capacidad {r.volumen:.1f} Mm³ frente a {p.volumen_requerido:.1f} Mm³ requeridos.")
     return a
+
+
+def buscar_sitio(g: Grilla, lado_corona: float, p: Parametros, n: int = 12) -> list[dict]:
+    """Prueba una malla de n×n centros posibles y ordena los sitios factibles.
+
+    Criterio docente: primero los que respetan la altura máxima, luego menor altura de pie a
+    corona y menor pendiente de fundación. Descarta coronas fuera de los datos o que tocan el borde.
+    """
+    X, Y = g.coords()
+    m = np.isfinite(g.z)
+    xs = np.linspace(X[m].min() + lado_corona, X[m].max() - lado_corona, n)
+    ys = np.linspace(Y[m].min() + lado_corona, Y[m].max() - lado_corona, n)
+    out = []
+    for cy in ys:
+        for cx in xs:
+            cor = corona_cuadrada(cx, cy, lado_corona)
+            if not np.isfinite(g.z[mascara_poligono(g, cor)]).all():
+                continue
+            try:
+                r = disenar(g, cor, p)
+            except ValueError:
+                continue
+            if r.toca_borde or not np.isfinite(r.altura_pie_corona):
+                continue
+            out.append({"centro": (float(cx), float(cy)), "altura_pie_corona": r.altura_pie_corona,
+                        "pend_media": r.pend_media, "huella": r.huella, "cota_corona": r.cota_corona,
+                        "cumple_hmax": r.altura_pie_corona <= p.altura_maxima + 0.5})
+    out.sort(key=lambda d: (not d["cumple_hmax"], d["altura_pie_corona"] + 3 * d["pend_media"]))
+    return out

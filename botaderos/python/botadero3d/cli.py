@@ -9,7 +9,7 @@ import ezdxf
 import numpy as np
 
 from . import salidas
-from .diseno import Parametros, corona_cuadrada, disenar
+from .diseno import Parametros, buscar_sitio, corona_cuadrada, disenar
 from .terreno import grilla_desde_puntos, puntos_desde_csv, puntos_desde_dxf
 
 
@@ -44,6 +44,8 @@ def main(argv=None):
     g3 = ap.add_argument_group("corona (cuadrada o polígono del DXF)")
     g3.add_argument("--centro", type=float, nargs=2, metavar=("E", "N"), help="centro de la corona cuadrada")
     g3.add_argument("--lado-corona", type=float, default=1471, help="lado de la corona cuadrada, m (1471)")
+    g3.add_argument("--buscar-sitio", type=int, nargs="?", const=12, metavar="N",
+                    help="prueba N×N centros y usa el de menor altura y pendiente (por defecto 12)")
     g3.add_argument("--corona-dxf", help="DXF con la polilínea cerrada de la corona")
     g3.add_argument("--capa-corona", default="CORONA", help="capa de esa polilínea (CORONA)")
     g4 = ap.add_argument_group("salidas")
@@ -70,7 +72,18 @@ def main(argv=None):
     if a.corona_dxf:
         corona = leer_corona_dxf(a.corona_dxf, a.capa_corona)
     else:
-        if a.centro:
+        if a.buscar_sitio:
+            if not vol:
+                ap.error("--buscar-sitio necesita --volumen o --tonelaje")
+            print(f"Buscando sitio en {a.buscar_sitio}×{a.buscar_sitio} centros …")
+            ranking = buscar_sitio(g, a.lado_corona, p, a.buscar_sitio)
+            if not ranking:
+                sys.exit("Ningún centro factible: reduzca el lado de corona o el volumen.")
+            for k, s in enumerate(ranking[:5], 1):
+                print(f"  {k}. E {s['centro'][0]:.0f} N {s['centro'][1]:.0f}: pie–corona {s['altura_pie_corona']:.0f} m, "
+                      f"pendiente media {s['pend_media']:.1f}°" + ("" if s["cumple_hmax"] else "  (excede altura máx.)"))
+            cx, cy = ranking[0]["centro"]
+        elif a.centro:
             cx, cy = a.centro
         else:
             X, Y = g.coords()
@@ -87,7 +100,8 @@ def main(argv=None):
     salidas.vista_3d(os.path.join(a.salida, "botadero_3d.html"), g, r, corona, p, a.exageracion,
                      "cdn" if a.plotly_cdn else True)
 
-    print(f"\nCota de corona      {r.cota_corona:10.1f} m")
+    print(f"\nCentro de corona    E {corona[:, 0].mean():.0f}  N {corona[:, 1].mean():.0f}")
+    print(f"Cota de corona      {r.cota_corona:10.1f} m")
     print(f"Volumen             {r.volumen:10.2f} Mm³" + (f"  (requerido {vol:.2f})" if vol else ""))
     print(f"Huella              {r.huella:10.1f} ha")
     print(f"Altura pie–corona   {r.altura_pie_corona:10.1f} m  ({r.n_levantes} levantes; máx. {a.hmax:g} m)")

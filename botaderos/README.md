@@ -30,6 +30,7 @@ Resultados en `resultado_botadero/`:
 | `--volumen` o `--tonelaje` | — | Mm³ sueltos, o Mt (con `--densidad 2.6 --esponjamiento 1.3`) |
 | `--levante --berma --angulo --hmax` | 30, 30, 37, 60 | geometría del caso |
 | `--centro E N --lado-corona` | centro del DXF, 1471 m | corona cuadrada |
+| `--buscar-sitio [N]` | — | prueba N×N centros y elige el de menor altura pie–corona y pendiente |
 | `--corona-dxf archivo.dxf --capa-corona CORONA` | — | corona de forma libre (polilínea cerrada) |
 | `--cota-corona` | se ajusta | fija la cota en vez de ajustarla al volumen |
 | `--capas` | todas | capas del DXF que son topografía |
@@ -37,7 +38,7 @@ Resultados en `resultado_botadero/`:
 
 ### Método
 
-1. Las entidades del DXF se densifican y se interpolan a una grilla regular por triangulación lineal (TIN).
+1. Las entidades del DXF se densifican (las que están enteras en cota 0, como marcos o límites, se omiten) y se interpolan a una grilla regular por triangulación lineal (TIN).
 2. La superficie de diseño es una corona plana a la cota Zc; hacia afuera desciende con caras al ángulo de reposo de altura igual al levante, separadas por bermas. La distancia a la corona es euclidiana, así que las esquinas quedan redondeadas.
 3. El espesor de cada celda es máx(0, diseño − terreno). El volumen es la suma de espesor × área de celda, y Zc se ajusta por bisección hasta alcanzar el volumen requerido.
 4. La pendiente de fundación se calcula bajo la huella y se clasifica en <10°, 10–25°, 25–32° y >32° (BC Mine Waste Rock Pile Research Committee, 1991; Hawley y Cunning, 2017).
