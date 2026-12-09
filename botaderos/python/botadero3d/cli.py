@@ -61,6 +61,7 @@ def main(argv=None):
     g4.add_argument("--malla", action="store_true", help="agrega la superficie final como MESH al DXF")
     g4.add_argument("--color", default="#2f6db5", help="color del botadero en la vista 3D (#2f6db5)")
     g4.add_argument("--color-espesor", action="store_true", help="colorea el botadero por espesor de relleno")
+    g4.add_argument("--color-levante", action="store_true", help="un color por levante (módulo) del botadero")
     g4.add_argument("--plotly-cdn", action="store_true", help="vista 3D liviana (carga plotly desde internet)")
     a = ap.parse_args(argv)
 
@@ -120,7 +121,7 @@ def main(argv=None):
     salidas.exportar_dxf(os.path.join(a.salida, "diseno_botadero.dxf"), g, r, corona, a.equidistancia, a.malla)
     salidas.exportar_csv(os.path.join(a.salida, "grilla.csv"), g, r)
     salidas.vista_3d(os.path.join(a.salida, "botadero_3d.html"), g, r, corona, p, a.exageracion,
-                     "cdn" if a.plotly_cdn else True, color=a.color, por_espesor=a.color_espesor)
+                     "cdn" if a.plotly_cdn else True, color=a.color, por_espesor=a.color_espesor, por_levante=a.color_levante)
 
     print(f"\nCentro de corona    E {corona[:, 0].mean():.0f}  N {corona[:, 1].mean():.0f}")
     print(f"Cota de corona      {r.cota_corona:10.1f} m")

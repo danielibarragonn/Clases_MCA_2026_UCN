@@ -76,7 +76,7 @@ def exportar_dxf(ruta: str, g: Grilla, r: Resultado, corona: np.ndarray,
 
 def vista_3d(ruta: str, g: Grilla, r: Resultado, corona: np.ndarray, p: Parametros,
              exageracion: float = 2.0, plotly_js: str | bool = True, titulo: str = "Botadero de estéril",
-             color: str = "#2f6db5", por_espesor: bool = False) -> None:
+             color: str = "#2f6db5", por_espesor: bool = False, por_levante: bool = False) -> None:
     """HTML interactivo con el terreno y el botadero. plotly_js=True lo deja autocontenido (sirve sin internet)."""
     paso = max(1, int(np.ceil(max(g.nx, g.ny) / 220)))
     X, Y = g.coords()
@@ -86,13 +86,21 @@ def vista_3d(ruta: str, g: Grilla, r: Resultado, corona: np.ndarray, p: Parametr
     zb = np.where(esp > 0.5, r.z_final[::paso, ::paso], np.nan)
     tierra = [[0, "#e9cfa3"], [0.5, "#c99a62"], [1, "#8a5a33"]]
     roca = [[0, "#dfe8f4"], [1, color]] if por_espesor else [[0, color], [1, color]]
+    sc, cmin, cmax, cbar = np.where(esp > 0.5, esp, np.nan), 0, max(r.altura_max_relleno, 1), dict(title="Espesor (m)", len=0.6, x=1.0)
+    if por_levante:  # un color por levante (módulo), contado desde la corona
+        nl = max(1, r.n_levantes)
+        lev = np.clip(np.floor((r.cota_corona - zb + 1e-6) / p.altura_levante), 0, nl - 1)
+        pal = [color, "#e07b39", "#3c9d5d", "#b8429c", "#d4b106", "#4fb3bf", "#8c564b", "#6b6b6b"]
+        roca = [c for q in range(nl) for c in ([q / nl, pal[q % len(pal)]], [(q + 1) / nl, pal[q % len(pal)]])]
+        sc, cmin, cmax = lev, -0.5, nl - 0.5
+        cbar = dict(title="Levante", tickvals=list(range(nl)), ticktext=[str(q + 1) for q in range(nl)], len=0.6, x=1.0)
     fig = go.Figure()
     fig.add_surface(x=X, y=Y, z=zt, colorscale=tierra, showscale=False, name="Terreno",
                     hovertemplate="E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m<extra>Terreno</extra>",
                     lighting=dict(ambient=0.55, diffuse=0.8, roughness=0.9), opacity=1)
-    fig.add_surface(x=X, y=Y, z=zb + 0.3, surfacecolor=np.where(esp > 0.5, esp, np.nan), colorscale=roca,
-                    cmin=0, cmax=max(r.altura_max_relleno, 1), name="Botadero",
-                    showscale=por_espesor, colorbar=dict(title="Espesor (m)", len=0.6, x=1.0),
+    fig.add_surface(x=X, y=Y, z=zb + 0.3, surfacecolor=sc, colorscale=roca,
+                    cmin=cmin, cmax=cmax, name="Botadero",
+                    showscale=por_espesor or por_levante, colorbar=cbar,
                     customdata=esp, hovertemplate="E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m"
                                                   "<br>Espesor %{customdata:.1f} m<extra>Botadero</extra>",
                     lighting=dict(ambient=0.5, diffuse=0.9, specular=0.1, roughness=0.8))

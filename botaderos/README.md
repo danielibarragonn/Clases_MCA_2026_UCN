@@ -36,7 +36,7 @@ Resultados en `resultado_botadero/`:
 | `--modo volumen\|altura\|hmax` | volumen | ajusta la cota al volumen; usa `--altura`; o mantiene `--hmax` y ajusta el tamaño de la corona |
 | `--altura` | — | altura de pie a corona para `--modo altura` |
 | `--ancho-corona --rotacion` | = largo, 0° | corona rectangular rotada |
-| `--color --color-espesor` | #2f6db5 | color del botadero en la vista 3D, o por espesor |
+| `--color --color-espesor --color-levante` | #2f6db5 | color del botadero en la vista 3D, por espesor o por levante |
 | `--cota-corona` | se ajusta | fija la cota (ignora `--modo`) |
 | `--capas` | todas | capas del DXF que son topografía |
 | `--celda` | ~1/300 del área | tamaño de celda de la grilla, m |

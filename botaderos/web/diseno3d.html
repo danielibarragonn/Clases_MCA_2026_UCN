@@ -103,7 +103,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 
 <h3>Vista</h3>
 <div class="f"><label for="col">Color del botadero</label><input type="color" id="col" value="#2f6db5"></div>
-<label class="lab" style="display:block;margin-bottom:7px"><input type="checkbox" id="byTh">Colorear por espesor de relleno</label>
+<div class="f"><label for="cm">Colorear botadero</label><select id="cm"><option value="uno">un color</option><option value="lev" selected>por levante</option><option value="esp">por espesor</option></select></div>
 <div class="f"><label for="vex">Exageración vertical 3D<small id="vexl">×2</small></label><input type="range" id="vex" min="1" max="6" step="0.5" value="2"></div>
 
 <h3>Exportar</h3>
@@ -346,40 +346,46 @@ function show(){
   }
   $('alerts').innerHTML=L.map(a=>`<li class="${a[0]}">${a[1]}</li>`).join('');
   const vmx=Math.max(...r.lev,1e-9);
-  $('lev').innerHTML=r.lev.map((v,q)=>`<tr><td>${q+1}</td><td class="n">${nf(r.Zc-(q+1)*G.h,0)} – ${nf(r.Zc-q*G.h,0)}</td><td class="n">${nf(v,1)}</td><td><div class="bar" style="width:${v/vmx*100}%"></div></td></tr>`).join('')||'<tr><td colspan="4">Sin relleno</td></tr>';
+  $('lev').innerHTML=r.lev.map((v,q)=>`<tr><td>${q+1}</td><td class="n">${nf(r.Zc-(q+1)*G.h,0)} – ${nf(r.Zc-q*G.h,0)}</td><td class="n">${nf(v,1)}</td><td><div class="bar" style="width:${v/vmx*100}%;${$('cm').value==='lev'?'opacity:1;background:'+levCol(q):''}"></div></td></tr>`).join('')||'<tr><td colspan="4">Sin relleno</td></tr>';
   const nm=['Plana <10°','Moderada 10–25°','Pronunciada 25–32°','Extrema >32°'],cc=['var(--ok)','var(--amb)','#d9772b','var(--red)'];
   $('cls').innerHTML=nm.map((k,q)=>`<tr><td>${k}</td><td class="n">${nf(pc[q],0)}</td><td><div class="bar" style="width:${pc[q]}%;background:${cc[q]}"></div></td></tr>`).join('');
   draw();
 }
 
 /* ---------- gráficos ---------- */
+const LEVC=['#2f6db5','#e07b39','#3c9d5d','#b8429c','#d4b106','#4fb3bf','#8c564b','#6b6b6b'];
+const levCol=q=>q===0?$('col').value:LEVC[q%LEVC.length];
+function levScale(N){const o=[];for(let q=0;q<N;q++){o.push([q/N,levCol(q)],[(q+1)/N,levCol(q)]);}return o;}
 const tierra=[[0,'#efdcb8'],[0.5,'#cfa26a'],[1,'#8a5a33']];
 function sub(){const st=Math.max(1,Math.ceil(Math.max(T.nx,T.ny)/230)),xs=[],ys=[];for(let i=0;i<T.nx;i+=st)xs.push(T.x0+i*T.cell);for(let j=0;j<T.ny;j+=st)ys.push(T.y0+j*T.cell);
   const g=f=>{const o=[];for(let j=0;j<T.ny;j+=st){const r=[];for(let i=0;i<T.nx;i+=st){const v=f(j*T.nx+i);r.push(isFinite(v)?v:null);}o.push(r);}return o;};return{xs,ys,g};}
 function crest(){const c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD),p=[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([u,v])=>{u*=G.ax/2;v*=G.ay/2;return[G.cx+u*c-v*s,G.cy+u*s+v*c];});return p;}
 function draw(){
-  const col=$('col').value,byTh=$('byTh').checked,{xs,ys,g}=sub(),th=R.th;
-  const dumpScale=byTh?[[0,'#dfe8f4'],[1,col]]:[[0,col],[1,col]];
+  const col=$('col').value,cm=$('cm').value,byTh=cm==='esp',byLev=cm==='lev',{xs,ys,g}=sub(),th=R.th,NL=Math.max(1,R.nlev);
+  const dumpScale=byLev?levScale(NL):byTh?[[0,'#dfe8f4'],[1,col]]:[[0,col],[1,col]];
+  const cval=k=>th[k]>0.3?(byLev?Math.min(NL-1,Math.max(0,Math.floor((R.Zc-T.z[k]-th[k]+1e-6)/G.h))):th[k]):NaN;
+  const cmin=byLev?-0.5:0,cmax=byLev?NL-0.5:Math.max(R.hmax,1);
+  const cbar=byLev?{title:{text:'Levante'},tickvals:[...Array(NL).keys()],ticktext:[...Array(NL).keys()].map(q=>String(q+1)),len:.6}:{title:{text:'Espesor (m)'},len:.6};
   const cfg={displaylogo:false,responsive:true,locale:'es'};
   const font={family:'Archivo, system-ui, sans-serif',size:14};
   if(view==='3d'){
-    const zt=g(k=>T.z[k]),zb=g(k=>th[k]>0.3?T.z[k]+th[k]+0.5:NaN),sc=g(k=>th[k]>0.3?th[k]:NaN);
+    const zt=g(k=>T.z[k]),zb=g(k=>th[k]>0.3?T.z[k]+th[k]+0.5:NaN),sc=g(cval),cd=g(k=>th[k]>0.3?th[k]:NaN);
     let[lo,hi]=zRange(T);hi=Math.max(hi,R.Zc);const rx=xs[xs.length-1]-xs[0],ry=ys[ys.length-1]-ys[0],s=Math.max(rx,ry),ve=num('vex',2);
     const cr=crest();
     Plotly.react('plot',[
       {type:'surface',x:xs,y:ys,z:zt,colorscale:tierra,showscale:false,name:'Terreno',hovertemplate:'E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m<extra>Terreno</extra>',lighting:{ambient:.6,diffuse:.8,roughness:.9}},
-      {type:'surface',x:xs,y:ys,z:zb,surfacecolor:sc,cmin:0,cmax:Math.max(R.hmax,1),colorscale:dumpScale,showscale:byTh,colorbar:{title:{text:'Espesor (m)'},len:.6},name:'Botadero',customdata:sc,hovertemplate:'Cota %{z:.1f} m<br>Espesor %{customdata:.1f} m<extra>Botadero</extra>',lighting:{ambient:.55,diffuse:.9,specular:.15,roughness:.7}},
+      {type:'surface',x:xs,y:ys,z:zb,surfacecolor:sc,cmin,cmax,colorscale:dumpScale,showscale:byTh||byLev,colorbar:cbar,name:'Botadero',customdata:cd,hovertemplate:'Cota %{z:.1f} m<br>Espesor %{customdata:.1f} m<extra>Botadero</extra>',lighting:{ambient:.55,diffuse:.9,specular:.15,roughness:.7}},
       {type:'scatter3d',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),z:cr.map(()=>R.Zc+1),line:{color:'#c0392b',width:5},name:'Corona',hoverinfo:'skip'}],
       {uirevision:'k',margin:{l:0,r:0,t:0,b:0},font,showlegend:false,paper_bgcolor:'#fff',
        scene:{aspectmode:'manual',aspectratio:{x:rx/s,y:ry/s,z:Math.max((hi-lo)*ve/s,.04)},xaxis:{title:{text:'Este (m)'}},yaxis:{title:{text:'Norte (m)'}},zaxis:{title:{text:'Cota (m)'}},camera:{eye:{x:-1.3,y:-1.5,z:.9}}}},cfg);
     $('vcap').textContent='Arrastre para girar; rueda para acercar.';
   }else if(view==='plan'){
-    const zt=g(k=>T.z[k]),tz=g(k=>th[k]>0.3?th[k]:NaN),cr=crest();let[lo,hi]=zRange(T);
+    const zt=g(k=>T.z[k]),tz=g(cval),cd=g(k=>th[k]>0.3?th[k]:NaN),cr=crest();let[lo,hi]=zRange(T);
     const step=[1,2,5,10,20,25,50,100].find(v=>(hi-lo)/v<=40)||200;
     Plotly.react('plot',[
       {type:'heatmap',x:xs,y:ys,z:zt,colorscale:tierra,showscale:false,hovertemplate:'E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m<extra></extra>'},
       {type:'contour',x:xs,y:ys,z:zt,contours:{coloring:'none',start:Math.ceil(lo/step)*step,end:hi,size:step,showlabels:true,labelfont:{size:11,color:'#5b4630'}},line:{color:'rgba(90,60,30,.55)',width:1},showscale:false,hoverinfo:'skip'},
-      {type:'heatmap',x:xs,y:ys,z:tz,zmin:0,zmax:Math.max(R.hmax,1),colorscale:dumpScale,opacity:byTh?.9:.8,showscale:byTh,colorbar:{title:{text:'Espesor (m)'}},hovertemplate:'Espesor %{z:.1f} m<extra>Botadero</extra>'},
+      {type:'heatmap',x:xs,y:ys,z:tz,zmin:cmin,zmax:cmax,colorscale:dumpScale,opacity:.85,showscale:byTh||byLev,colorbar:cbar,customdata:cd,hovertemplate:'Espesor %{customdata:.1f} m<extra>Botadero</extra>'},
       {type:'scatter',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),line:{color:'#c0392b',width:2.5,dash:'dash'},hoverinfo:'skip'},
       {type:'scatter',mode:'markers',x:[G.cx],y:[G.cy],marker:{size:12,color:'#fff',line:{color:'#000',width:2}},hoverinfo:'skip'}],
       {uirevision:'k',margin:{l:60,r:10,t:10,b:40},font,showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#2b2621',
@@ -459,7 +465,7 @@ let tm;const deb=()=>{clearTimeout(tm);tm=setTimeout(recalc,250);};
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('halt').disabled=mode!=='alt';
   $('mmsg').textContent={vol:'Ajusta la cota de corona para recibir el volumen requerido.',alt:'Usted fija la altura de pie a corona; se informa cuánto volumen cabe.',max:'Mantiene la altura en el máximo permitido y agranda o achica la corona hasta recibir el volumen.'}[mode];recalc();});
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;document.querySelectorAll('[data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));Plotly.purge('plot');$('plot')._bound=0;draw();});
-['col','byTh'].forEach(id=>$(id).addEventListener('input',()=>{document.documentElement.style.setProperty('--dump',$('col').value);draw();}));
+['col','cm'].forEach(id=>$(id).addEventListener('input',()=>{document.documentElement.style.setProperty('--dump',$('col').value);show();}));
 $('vex').addEventListener('input',()=>{$('vexl').textContent='×'+$('vex').value;if(view==='3d')draw();});
 $('file').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadFile(f);});
 $('lays').addEventListener('change',()=>{busy(true);setTimeout(()=>{try{buildFromPolys(true);}catch(e){$('tmsg').textContent=e.message;}busy(false);},20);});
