@@ -54,9 +54,17 @@ def mascara_poligono(g: Grilla, poligono: np.ndarray) -> np.ndarray:
     return dentro
 
 
-def corona_cuadrada(cx: float, cy: float, lado: float) -> np.ndarray:
-    h = lado / 2
-    return np.array([[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]])
+def corona_cuadrada(cx: float, cy: float, lado: float, ancho: float | None = None, rotacion: float = 0.0) -> np.ndarray:
+    """Corona rectangular (lado × ancho, cuadrada si ancho es None) rotada 'rotacion' grados antihorario."""
+    a, b = lado / 2, (ancho if ancho else lado) / 2
+    c, s = np.cos(np.radians(rotacion)), np.sin(np.radians(rotacion))
+    loc = np.array([[-a, -b], [a, -b], [a, b], [-a, b]])
+    return np.column_stack([cx + loc[:, 0] * c - loc[:, 1] * s, cy + loc[:, 0] * s + loc[:, 1] * c])
+
+
+def escalar(corona: np.ndarray, f: float) -> np.ndarray:
+    c = corona[:, :2].mean(axis=0)
+    return c + (corona[:, :2] - c) * f
 
 
 def distancia_a_corona(g: Grilla, corona: np.ndarray) -> np.ndarray:
@@ -83,11 +91,77 @@ def evaluar(g: Grilla, d: np.ndarray, caida: np.ndarray, zc: float, celda2: floa
     return float(np.nansum(np.where(e > 0, e, 0)) * celda2 / 1e6)
 
 
-def disenar(g: Grilla, corona: np.ndarray, p: Parametros, cota_corona: float | None = None) -> Resultado:
-    """Diseña el botadero. Si cota_corona es None, la ajusta para el volumen requerido."""
+def _altura(g: Grilla, caida: np.ndarray, zc: float) -> float:
+    m = (zc - caida - g.z) > 0
+    return float(zc - np.nanmin(g.z[m])) if m.any() else 0.0
+
+
+def _cota_para_altura(g: Grilla, caida: np.ndarray, H: float) -> float:
+    lo, hi = np.nanmin(g.z), np.nanmax(g.z) + 3000
+    for _ in range(60):
+        m = (lo + hi) / 2
+        if _altura(g, caida, m) < H:
+            lo = m
+        else:
+            hi = m
+    return (lo + hi) / 2
+
+
+def disenar_altura_maxima(g: Grilla, corona: np.ndarray, p: Parametros, pasos: int = 24):
+    """Corona más pequeña (escalando la dada) que recibe el volumen sin superar p.altura_maxima.
+
+    Devuelve (resultado, corona_ajustada, cabe). Si ningún tamaño alcanza, usa el de mayor capacidad.
+    """
+    if not p.volumen_requerido:
+        raise ValueError("El modo altura máxima necesita el volumen requerido.")
+    X, Y = g.coords()
+    m = np.isfinite(g.z)
+    c = corona[:, :2].mean(axis=0)
+    ext = np.abs(corona[:, :2] - c).max(axis=0)
+    fmax = max(0.05, min((c[0] - X[m].min()) / ext[0], (X[m].max() - c[0]) / ext[0],
+                         (c[1] - Y[m].min()) / ext[1], (Y[m].max() - c[1]) / ext[1]))
+
+    def vol(f):
+        try:
+            caida = perfil_escalonado(distancia_a_corona(g, escalar(corona, f)), p)
+        except ValueError:
+            return 0.0
+        zc = _cota_para_altura(g, caida, p.altura_maxima)
+        e = zc - caida - g.z
+        return float(np.nansum(np.where(e > 0, e, 0)) * g.celda ** 2 / 1e6)
+
+    prev, vmejor, barrido = 0.03, -1.0, []
+    for q in range(1, pasos + 1):
+        f = 0.03 + (fmax - 0.03) * q / pasos
+        v = vol(f)
+        barrido.append((f, v))
+        vmejor = max(vmejor, v)
+        if v >= p.volumen_requerido:
+            lo, hi = prev, f
+            for _ in range(18):
+                md = (lo + hi) / 2
+                lo, hi = (md, hi) if vol(md) < p.volumen_requerido else (lo, md)
+            cor = escalar(corona, hi)
+            return disenar(g, cor, p, altura=p.altura_maxima), cor, True
+        prev = f
+    mejor = next(f for f, v in barrido if v >= 0.98 * vmejor)  # la corona más chica con ~ la capacidad máxima
+    cor = escalar(corona, mejor)
+    return disenar(g, cor, p, altura=p.altura_maxima), cor, False
+
+
+def disenar(g: Grilla, corona: np.ndarray, p: Parametros, cota_corona: float | None = None,
+            altura: float | None = None) -> Resultado:
+    """Diseña el botadero.
+
+    - cota_corona dada: se usa tal cual.
+    - altura dada: cota tal que la altura de pie a corona sea esa.
+    - ninguna: cota ajustada para recibir p.volumen_requerido.
+    """
     d = distancia_a_corona(g, corona)
     caida = perfil_escalonado(d, p)
     c2 = g.celda ** 2
+    if cota_corona is None and altura is not None:
+        cota_corona = _cota_para_altura(g, caida, altura)
     if cota_corona is None:
         if not p.volumen_requerido:
             raise ValueError("Indique la cota de corona o el volumen requerido.")

@@ -5,6 +5,7 @@ Herramientas docentes para Minería a Cielo Abierto (caso «Rajo Atacama Norte»
 | Carpeta | Qué es |
 |---|---|
 | `web/index.html` | App web de un solo archivo: terreno plano (igual que la planilla del caso), topografía irregular por grilla CSV, FS de talud infinito y costo de transporte. Se abre con doble clic, sin internet (salvo la tipografía). |
+| `web/diseno3d.html` | **Diseñador 3D**: carga DXF de curvas de nivel o CSV en el navegador, diseña sobre el terreno real con tres modos (volumen → cota, altura fija, volumen con altura máxima → tamaño de corona), corona rectangular rotable, clic en la planta para mover, sugerencia de ubicación, curva altura–capacidad, capacidad por levante, color del botadero elegible y exportación a DXF/CSV. Funciona sin internet (plotly va en `web/lib/`). |
 | `python/` | `botadero3d`: lee topografía **DXF** (curvas de nivel, 3DFACE, puntos) o CSV, diseña el botadero con levantes y bermas, ajusta la cota de corona al volumen requerido y genera **vista 3D interactiva** y **DXF del diseño**. |
 
 ## Python: uso rápido
@@ -32,7 +33,11 @@ Resultados en `resultado_botadero/`:
 | `--centro E N --lado-corona` | centro del DXF, 1471 m | corona cuadrada |
 | `--buscar-sitio [N]` | — | prueba N×N centros y elige el de menor altura pie–corona y pendiente |
 | `--corona-dxf archivo.dxf --capa-corona CORONA` | — | corona de forma libre (polilínea cerrada) |
-| `--cota-corona` | se ajusta | fija la cota en vez de ajustarla al volumen |
+| `--modo volumen\|altura\|hmax` | volumen | ajusta la cota al volumen; usa `--altura`; o mantiene `--hmax` y ajusta el tamaño de la corona |
+| `--altura` | — | altura de pie a corona para `--modo altura` |
+| `--ancho-corona --rotacion` | = largo, 0° | corona rectangular rotada |
+| `--color --color-espesor` | #2f6db5 | color del botadero en la vista 3D, o por espesor |
+| `--cota-corona` | se ajusta | fija la cota (ignora `--modo`) |
 | `--capas` | todas | capas del DXF que son topografía |
 | `--celda` | ~1/300 del área | tamaño de celda de la grilla, m |
 

@@ -9,7 +9,7 @@ import ezdxf
 import numpy as np
 
 from . import salidas
-from .diseno import Parametros, buscar_sitio, corona_cuadrada, disenar
+from .diseno import Parametros, buscar_sitio, corona_cuadrada, disenar, disenar_altura_maxima
 from .terreno import grilla_desde_puntos, puntos_desde_csv, puntos_desde_dxf
 
 
@@ -40,10 +40,16 @@ def main(argv=None):
     g2.add_argument("--berma", type=float, default=30, help="ancho de berma, m (30)")
     g2.add_argument("--angulo", type=float, default=37, help="ángulo de reposo, ° (37)")
     g2.add_argument("--hmax", type=float, default=60, help="altura máxima geotécnica, m (60)")
-    g2.add_argument("--cota-corona", type=float, help="fija la cota de corona; si se omite se ajusta al volumen")
+    g2.add_argument("--modo", choices=["volumen", "altura", "hmax"], default="volumen", help=(
+        "volumen: ajusta la cota al volumen requerido; altura: usa --altura de pie a corona; "
+        "hmax: mantiene --hmax y ajusta el tamaño de la corona para recibir el volumen"))
+    g2.add_argument("--altura", type=float, help="altura de pie a corona para --modo altura, m")
+    g2.add_argument("--cota-corona", type=float, help="fija la cota de corona (ignora --modo)")
     g3 = ap.add_argument_group("corona (cuadrada o polígono del DXF)")
     g3.add_argument("--centro", type=float, nargs=2, metavar=("E", "N"), help="centro de la corona cuadrada")
-    g3.add_argument("--lado-corona", type=float, default=1471, help="lado de la corona cuadrada, m (1471)")
+    g3.add_argument("--lado-corona", type=float, default=1471, help="largo de la corona, m (1471)")
+    g3.add_argument("--ancho-corona", type=float, help="ancho de la corona, m (igual al largo si se omite)")
+    g3.add_argument("--rotacion", type=float, default=0, help="rotación de la corona, ° antihorario (0)")
     g3.add_argument("--buscar-sitio", type=int, nargs="?", const=12, metavar="N",
                     help="prueba N×N centros y usa el de menor altura y pendiente (por defecto 12)")
     g3.add_argument("--corona-dxf", help="DXF con la polilínea cerrada de la corona")
@@ -53,6 +59,8 @@ def main(argv=None):
     g4.add_argument("--equidistancia", type=float, default=5, help="curvas de nivel del DXF de salida, m (5)")
     g4.add_argument("--exageracion", type=float, default=2, help="exageración vertical de la vista 3D (2)")
     g4.add_argument("--malla", action="store_true", help="agrega la superficie final como MESH al DXF")
+    g4.add_argument("--color", default="#2f6db5", help="color del botadero en la vista 3D (#2f6db5)")
+    g4.add_argument("--color-espesor", action="store_true", help="colorea el botadero por espesor de relleno")
     g4.add_argument("--plotly-cdn", action="store_true", help="vista 3D liviana (carga plotly desde internet)")
     a = ap.parse_args(argv)
 
@@ -89,16 +97,30 @@ def main(argv=None):
             X, Y = g.coords()
             m = np.isfinite(g.z)
             cx, cy = float(X[m].mean()), float(Y[m].mean())
-        corona = corona_cuadrada(cx, cy, a.lado_corona)
+        corona = corona_cuadrada(cx, cy, a.lado_corona, a.ancho_corona, a.rotacion)
 
-    r = disenar(g, corona, p, a.cota_corona)
+    if a.cota_corona is not None:
+        r = disenar(g, corona, p, a.cota_corona)
+    elif a.modo == "altura":
+        if a.altura is None:
+            ap.error("--modo altura necesita --altura")
+        r = disenar(g, corona, p, altura=a.altura)
+    elif a.modo == "hmax":
+        r, corona, cabe = disenar_altura_maxima(g, corona, p)
+        lados = np.linalg.norm(np.diff(np.vstack([corona, corona[:1]]), axis=0), axis=1)
+        print(f"Corona ajustada a {lados[0]:.0f} × {lados[1]:.0f} m para no superar {a.hmax:g} m"
+              + ("" if cabe else f" (NO cabe: máximo {r.volumen:.1f} Mm³ en este sitio)"))
+        if not cabe:
+            r.alertas.insert(0, f"CAPACIDAD: con altura ≤ {a.hmax:g} m este sitio recibe como máximo {r.volumen:.1f} Mm³.")
+    else:
+        r = disenar(g, corona, p)
     os.makedirs(a.salida, exist_ok=True)
     res = salidas.resumen(r, p, g)
     salidas.guardar_resumen(os.path.join(a.salida, "resumen.json"), res)
     salidas.exportar_dxf(os.path.join(a.salida, "diseno_botadero.dxf"), g, r, corona, a.equidistancia, a.malla)
     salidas.exportar_csv(os.path.join(a.salida, "grilla.csv"), g, r)
     salidas.vista_3d(os.path.join(a.salida, "botadero_3d.html"), g, r, corona, p, a.exageracion,
-                     "cdn" if a.plotly_cdn else True)
+                     "cdn" if a.plotly_cdn else True, color=a.color, por_espesor=a.color_espesor)
 
     print(f"\nCentro de corona    E {corona[:, 0].mean():.0f}  N {corona[:, 1].mean():.0f}")
     print(f"Cota de corona      {r.cota_corona:10.1f} m")

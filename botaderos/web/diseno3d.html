@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diseñador 3D de botaderos</title>
+<meta name="claude:search" content="Herramienta para diseñar un botadero de estéril de mina sobre topografía real: se carga un DXF de curvas de nivel o un CSV, se fija el volumen, la altura o la altura máxima, y la página calcula cota de corona, huella, levantes, capacidad por levante y pendiente de fundación. Vista 3D interactiva y planta donde se mueve el botadero con un clic, curva altura-capacidad, búsqueda de ubicación y exportación a DXF y CSV.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE  herramienta de trabajo docente, clara para proyectar
+   IDEA   mesa de diseño minero: terreno real, botadero que se mueve y se dimensiona en vivo
+   PICTURE la vista 3D (o la planta) del botadero sobre el terreno, grande, a la derecha
+   COLOUR blanco y basalto, banda ocre del desierto; el botadero en azul acero para que se distinga del terreno
+   TYPE   Archivo 800 + Archivo
+   LAYOUT laptop: panel de datos a la izquierda, figura y resultados a la derecha; teléfono: figura, luego datos */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16130f);--ink:light-dark(#1d1915,#f2ece4);--mut:light-dark(#5f564c,#b7ab9c);--band:light-dark(#e3a05a,#4a2f16);--panel:light-dark(#f5f1ec,#221d18);--line:light-dark(#d8cfc4,#3d342b);--in:light-dark(#e6f0fa,#1b2a38);--inl:light-dark(#9cb8d6,#3d5a78);--red:light-dark(#b8322a,#ff7b6e);--amb:light-dark(#a8660b,#f0b35a);--ok:light-dark(#2d7a4b,#71d39a);--dump:#2f6db5}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,2.5vw,32px) max(3vw,16px)}
+.wrap{max-width:1400px;margin:0 auto}
+header.band{background:var(--band);padding-bottom:16px}
+h1{font-size:clamp(30px,3.6vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 4px;font-weight:800}
+h3{font-size:16px;margin:16px 0 8px;font-weight:800}h3:first-child{margin-top:0}
+header p{margin:0;max-width:75ch}header a{color:inherit;font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 7em;gap:8px;align-items:center;margin:0 0 7px}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.f label,.lab{font-size:14px;line-height:1.25}.f small{color:var(--mut);font-size:13px;display:block}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--in);border:1px solid var(--inl);border-radius:6px;padding:7px 8px;width:100%}
+input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+input[type=color]{padding:2px;height:40px}input[type=range]{padding:0;accent-color:var(--dump)}
+input[type=checkbox]{width:20px;height:20px;vertical-align:-4px;margin-right:6px}
+input:disabled{opacity:.45}
+:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
+button{font:inherit;font-weight:600;font-size:15px;min-height:42px;padding:8px 12px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}button:hover{filter:brightness(1.15)}button:disabled{opacity:.5;cursor:wait}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--ink);font-size:14px;padding:6px;line-height:1.2}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tabs{display:inline-flex;border:1px solid var(--ink);border-radius:8px;overflow:hidden}
+.tabs button{border:0;border-radius:0;background:transparent;color:var(--ink)}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px;margin-bottom:12px}
+.fig1{border-left:4px solid var(--dump);padding:0 0 0 10px}
+.fig1 b{display:block;font-size:clamp(22px,2.4vw,30px);line-height:1.1;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fig1 span{font-size:13px;color:var(--mut)}.fig1.wide{grid-column:span 2}.fig1.wide b{font-size:clamp(20px,2vw,26px)}.fig1.warn{border-color:var(--red)}.fig1.good{border-color:var(--ok)}
+#plot{height:min(68vh,620px);min-height:380px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.cap{font-size:14px;color:var(--mut);margin:6px 0 0}
+.alerts{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+.alerts li{padding:9px 12px;border-radius:8px;border-left:5px solid var(--ok);background:var(--panel);font-size:15px}
+.alerts li.w{border-color:var(--amb)}.alerts li.e{border-color:var(--red)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:16px}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th{font-size:13px;color:var(--mut);font-weight:600}
+.bar{height:8px;background:var(--dump);border-radius:4px;opacity:.75}
+#busy{position:fixed;inset:auto 16px 16px auto;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;font-weight:600;display:none;z-index:9}
+.msg{font-size:14px;margin:6px 0 0;color:var(--mut)}.msg.err{color:var(--red)}
+.lay{max-height:140px;overflow:auto;font-size:14px;border:1px solid var(--line);border-radius:6px;padding:6px;background:var(--bg)}
+.lay label{display:block;padding:2px 0}
+.rank button{min-height:34px;padding:4px 10px;font-size:14px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.out{order:-1}.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Diseñador 3D de botaderos</h1>
+<p>Cargue la topografía (DXF de curvas de nivel o CSV x,y,z), elija cómo dimensionar y mueva el botadero con un clic en la planta. Abre con una quebrada de ejemplo (sitio B del caso). <a href="index.html">Volver a la calculadora del caso</a></p>
+</div></header>
+<main class="band"><div class="wrap grid">
+<div class="panel">
+<h3>Terreno</h3>
+<input type="file" id="file" accept=".dxf,.csv,.txt" aria-label="Archivo de topografía DXF o CSV">
+<p class="msg" id="tmsg">Ejemplo: quebrada sintética de 4 × 4 km.</p>
+<div id="laybox" hidden><p class="lab" style="margin:8px 0 4px">Capas usadas como topografía</p><div class="lay" id="lays"></div></div>
+<div class="f" style="margin-top:8px"><label for="cel">Celda de la grilla<small>m (auto ≈ 90.000 celdas)</small></label><select id="cel"><option value="0">auto</option><option>5</option><option>10</option><option>20</option><option>25</option><option>50</option><option>100</option></select></div>
+<div class="row"><button type="button" class="ghost" id="bEj">Volver al ejemplo</button></div>
+
+<h3>Material</h3>
+<div class="f"><label for="ton">Tonelaje a disponer<small>Mt</small></label><input type="number" id="ton" value="300" step="10" min="0"></div>
+<div class="f"><label for="den">Densidad in situ<small>t/m³</small></label><input type="number" id="den" value="2.6" step="0.05" min="0.5"></div>
+<div class="f"><label for="esp">Esponjamiento<small>–</small></label><input type="number" id="esp" value="1.3" step="0.05" min="1"></div>
+
+<h3>Geometría</h3>
+<div class="f"><label for="h">Altura de levante<small>m</small></label><input type="number" id="h" value="30" step="5" min="5"></div>
+<div class="f"><label for="b">Ancho de berma<small>m</small></label><input type="number" id="b" value="30" step="5" min="0"></div>
+<div class="f"><label for="alfa">Ángulo de reposo<small>°</small></label><input type="number" id="alfa" value="37" step="0.5" min="20" max="45"></div>
+<div class="f"><label for="hmax">Altura máxima permitida<small>m, pie a corona</small></label><input type="number" id="hmax" value="60" step="5" min="5"></div>
+
+<h3>Cómo dimensionar</h3>
+<div class="seg" role="group" aria-label="Modo de diseño"><button type="button" data-m="vol" aria-pressed="true">Volumen → cota</button><button type="button" data-m="alt" aria-pressed="false">Altura fija</button><button type="button" data-m="max" aria-pressed="false">Volumen con H máx.</button></div>
+<p class="msg" id="mmsg"></p>
+<div class="f"><label for="halt">Altura del botadero<small>m, pie a corona</small></label><input type="number" id="halt" value="60" step="5" min="5" disabled></div>
+
+<h3>Corona</h3>
+<div class="f2"><div><label class="lab" for="ax">Largo (m)</label><input type="number" id="ax" value="1471" step="10" min="20"></div><div><label class="lab" for="ay">Ancho (m)</label><input type="number" id="ay" value="1471" step="10" min="20"></div></div>
+<div class="f" style="margin-top:7px"><label for="rot">Rotación<small>°, antihorario</small></label><input type="number" id="rot" value="0" step="5"></div>
+<div class="f2"><div><label class="lab" for="cx">Centro E</label><input type="number" id="cx" step="10"></div><div><label class="lab" for="cy">Centro N</label><input type="number" id="cy" step="10"></div></div>
+<div class="row" style="margin-top:8px"><button type="button" id="bSug">Sugerir ubicación</button></div>
+<div id="rank" class="rank"></div>
+
+<h3>Vista</h3>
+<div class="f"><label for="col">Color del botadero</label><input type="color" id="col" value="#2f6db5"></div>
+<label class="lab" style="display:block;margin-bottom:7px"><input type="checkbox" id="byTh">Colorear por espesor de relleno</label>
+<div class="f"><label for="vex">Exageración vertical 3D<small id="vexl">×2</small></label><input type="range" id="vex" min="1" max="6" step="0.5" value="2"></div>
+
+<h3>Exportar</h3>
+<div class="f"><label for="eq">Equidistancia curvas<small>m</small></label><input type="number" id="eq" value="5" step="1" min="1"></div>
+<div class="row"><button type="button" id="bDxf">DXF del diseño</button><button type="button" class="ghost" id="bCsv">CSV grilla</button><button type="button" class="ghost" id="bTxt">Copiar resumen</button></div>
+<p class="msg" id="xmsg">El DXF trae curvas del terreno y de la superficie final, pie y corona.</p>
+</div>
+
+<div class="out">
+<div class="figs" id="figs"></div>
+<div class="row" style="justify-content:space-between;margin-bottom:8px">
+<div class="tabs" role="group" aria-label="Vista"><button type="button" data-v="3d" aria-pressed="true">Vista 3D</button><button type="button" data-v="plan" aria-pressed="false">Planta</button><button type="button" data-v="cap" aria-pressed="false">Altura–capacidad</button></div>
+<span class="cap" id="vcap" style="margin:0"></span>
+</div>
+<div id="plot"></div>
+<ul class="alerts" id="alerts"></ul>
+<div class="cols">
+<div><h3>Capacidad por levante</h3><table><thead><tr><th>Levante</th><th class="n">Cotas (m)</th><th class="n">Mm³</th><th style="width:30%"></th></tr></thead><tbody id="lev"></tbody></table>
+<p class="cap">Levante 1 es el de la corona. Sirve para secuenciar el llenado: cada fila es el volumen entre dos niveles de berma.</p></div>
+<div><h3>Pendiente de fundación bajo la huella</h3><table><thead><tr><th>Clase</th><th class="n">% huella</th><th style="width:40%"></th></tr></thead><tbody id="cls"></tbody></table>
+<p class="cap">Clases según BC Mine Waste Rock Pile Research Committee (1991), recogidas en Hawley y Cunning (2017). Herramienta docente: no reemplaza análisis de estabilidad.</p></div>
+</div>
+</div>
+</div></main>
+<div id="busy" role="status">Calculando…</div>
+<script>!function(t,i){"object"==typeof exports&&"undefined"!=typeof module?module.exports=i():"function"==typeof define&&define.amd?define(i):(t="undefined"!=typeof globalThis?globalThis:t||self).Delaunator=i()}(this,(function(){"use strict";const t=11102230246251565e-32,i=134217729,s=(3+8*t)*t;function e(t,i,s,e,n){let h,r,l,o,a=i[0],f=e[0],c=0,u=0;f>a==f>-a?(h=a,a=i[++c]):(h=f,f=e[++u]);let _=0;if(c<t&&u<s)for(f>a==f>-a?(r=a+h,l=h-(r-a),a=i[++c]):(r=f+h,l=h-(r-f),f=e[++u]),h=r,0!==l&&(n[_++]=l);c<t&&u<s;)f>a==f>-a?(r=h+a,o=r-h,l=h-(r-o)+(a-o),a=i[++c]):(r=h+f,o=r-h,l=h-(r-o)+(f-o),f=e[++u]),h=r,0!==l&&(n[_++]=l);for(;c<t;)r=h+a,o=r-h,l=h-(r-o)+(a-o),a=i[++c],h=r,0!==l&&(n[_++]=l);for(;u<s;)r=h+f,o=r-h,l=h-(r-o)+(f-o),f=e[++u],h=r,0!==l&&(n[_++]=l);return 0===h&&0!==_||(n[_++]=h),_}function n(t){return new Float64Array(t)}const h=22204460492503146e-32,r=11093356479670487e-47,l=n(4),o=n(8),a=n(12),f=n(16),c=n(4);function u(t,n,u,_,d,g){const y=(n-g)*(u-d),w=(t-d)*(_-g),b=y-w,A=Math.abs(y+w);return Math.abs(b)>=33306690738754716e-32*A?b:-function(t,n,u,_,d,g,y){let w,b,A,k,M,p,x,S,T,z,U,m,K,L,v,F,P,E;const H=t-d,I=u-d,N=n-g,j=_-g;L=H*j,p=i*H,x=p-(p-H),S=H-x,p=i*j,T=p-(p-j),z=j-T,v=S*z-(L-x*T-S*T-x*z),F=N*I,p=i*N,x=p-(p-N),S=N-x,p=i*I,T=p-(p-I),z=I-T,P=S*z-(F-x*T-S*T-x*z),U=v-P,M=v-U,l[0]=v-(U+M)+(M-P),m=L+U,M=m-L,K=L-(m-M)+(U-M),U=K-F,M=K-U,l[1]=K-(U+M)+(M-F),E=m+U,M=E-m,l[2]=m-(E-M)+(U-M),l[3]=E;let q=function(t,i){let s=i[0];for(let e=1;e<t;e++)s+=i[e];return s}(4,l),D=h*y;if(q>=D||-q>=D)return q;if(M=t-H,w=t-(H+M)+(M-d),M=u-I,A=u-(I+M)+(M-d),M=n-N,b=n-(N+M)+(M-g),M=_-j,k=_-(j+M)+(M-g),0===w&&0===b&&0===A&&0===k)return q;if(D=r*y+s*Math.abs(q),q+=H*k+j*w-(N*A+I*b),q>=D||-q>=D)return q;L=w*j,p=i*w,x=p-(p-w),S=w-x,p=i*j,T=p-(p-j),z=j-T,v=S*z-(L-x*T-S*T-x*z),F=b*I,p=i*b,x=p-(p-b),S=b-x,p=i*I,T=p-(p-I),z=I-T,P=S*z-(F-x*T-S*T-x*z),U=v-P,M=v-U,c[0]=v-(U+M)+(M-P),m=L+U,M=m-L,K=L-(m-M)+(U-M),U=K-F,M=K-U,c[1]=K-(U+M)+(M-F),E=m+U,M=E-m,c[2]=m-(E-M)+(U-M),c[3]=E;const B=e(4,l,4,c,o);L=H*k,p=i*H,x=p-(p-H),S=H-x,p=i*k,T=p-(p-k),z=k-T,v=S*z-(L-x*T-S*T-x*z),F=N*A,p=i*N,x=p-(p-N),S=N-x,p=i*A,T=p-(p-A),z=A-T,P=S*z-(F-x*T-S*T-x*z),U=v-P,M=v-U,c[0]=v-(U+M)+(M-P),m=L+U,M=m-L,K=L-(m-M)+(U-M),U=K-F,M=K-U,c[1]=K-(U+M)+(M-F),E=m+U,M=E-m,c[2]=m-(E-M)+(U-M),c[3]=E;const C=e(B,o,4,c,a);L=w*k,p=i*w,x=p-(p-w),S=w-x,p=i*k,T=p-(p-k),z=k-T,v=S*z-(L-x*T-S*T-x*z),F=b*A,p=i*b,x=p-(p-b),S=b-x,p=i*A,T=p-(p-A),z=A-T,P=S*z-(F-x*T-S*T-x*z),U=v-P,M=v-U,c[0]=v-(U+M)+(M-P),m=L+U,M=m-L,K=L-(m-M)+(U-M),U=K-F,M=K-U,c[1]=K-(U+M)+(M-F),E=m+U,M=E-m,c[2]=m-(E-M)+(U-M),c[3]=E;const G=e(C,a,4,c,f);return f[G-1]}(t,n,u,_,d,g,A)}const _=Math.pow(2,-52),d=new Uint32Array(512);class g{static from(t,i=M,s=p){const e=t.length,n=new Float64Array(2*e);for(let h=0;h<e;h++){const e=t[h];n[2*h]=i(e),n[2*h+1]=s(e)}return new g(n)}constructor(t){const i=t.length>>1;if(i>0&&"number"!=typeof t[0])throw new Error("Expected coords to contain numbers.");this.coords=t;const s=Math.max(2*i-5,0);this._triangles=new Uint32Array(3*s),this._halfedges=new Int32Array(3*s),this._hashSize=Math.ceil(Math.sqrt(i)),this._hullPrev=new Uint32Array(i),this._hullNext=new Uint32Array(i),this._hullTri=new Uint32Array(i),this._hullHash=new Int32Array(this._hashSize),this._ids=new Uint32Array(i),this._dists=new Float64Array(i),this.update()}update(){const{coords:t,_hullPrev:i,_hullNext:s,_hullTri:e,_hullHash:n}=this,h=t.length>>1;let r=1/0,l=1/0,o=-1/0,a=-1/0;for(let i=0;i<h;i++){const s=t[2*i],e=t[2*i+1];s<r&&(r=s),e<l&&(l=e),s>o&&(o=s),e>a&&(a=e),this._ids[i]=i}const f=(r+o)/2,c=(l+a)/2;let d,g,w;for(let i=0,s=1/0;i<h;i++){const e=y(f,c,t[2*i],t[2*i+1]);e<s&&(d=i,s=e)}const k=t[2*d],M=t[2*d+1];for(let i=0,s=1/0;i<h;i++){if(i===d)continue;const e=y(k,M,t[2*i],t[2*i+1]);e<s&&e>0&&(g=i,s=e)}let p=t[2*g],x=t[2*g+1],S=1/0;for(let i=0;i<h;i++){if(i===d||i===g)continue;const s=b(k,M,p,x,t[2*i],t[2*i+1]);s<S&&(w=i,S=s)}let T=t[2*w],z=t[2*w+1];if(S===1/0){for(let i=0;i<h;i++)this._dists[i]=t[2*i]-t[0]||t[2*i+1]-t[1];A(this._ids,this._dists,0,h-1);const i=new Uint32Array(h);let s=0;for(let t=0,e=-1/0;t<h;t++){const n=this._ids[t],h=this._dists[n];h>e&&(i[s++]=n,e=h)}return this.hull=i.subarray(0,s),this.triangles=new Uint32Array(0),void(this.halfedges=new Uint32Array(0))}if(u(k,M,p,x,T,z)<0){const t=g,i=p,s=x;g=w,p=T,x=z,w=t,T=i,z=s}const U=function(t,i,s,e,n,h){const r=s-t,l=e-i,o=n-t,a=h-i,f=r*r+l*l,c=o*o+a*a,u=.5/(r*a-l*o);return{x:t+(a*f-l*c)*u,y:i+(r*c-o*f)*u}}(k,M,p,x,T,z);this._cx=U.x,this._cy=U.y;for(let i=0;i<h;i++)this._dists[i]=y(t[2*i],t[2*i+1],U.x,U.y);A(this._ids,this._dists,0,h-1),this._hullStart=d;let m=3;s[d]=i[w]=g,s[g]=i[d]=w,s[w]=i[g]=d,e[d]=0,e[g]=1,e[w]=2,n.fill(-1),n[this._hashKey(k,M)]=d,n[this._hashKey(p,x)]=g,n[this._hashKey(T,z)]=w,this.trianglesLen=0,this._addTriangle(d,g,w,-1,-1,-1);for(let h,r,l=0;l<this._ids.length;l++){const o=this._ids[l],a=t[2*o],f=t[2*o+1];if(l>0&&Math.abs(a-h)<=_&&Math.abs(f-r)<=_)continue;if(h=a,r=f,o===d||o===g||o===w)continue;let c=0;for(let t=0,i=this._hashKey(a,f);t<this._hashSize&&(c=n[(i+t)%this._hashSize],-1===c||c===s[c]);t++);c=i[c];let y,b=c;for(;y=s[b],u(a,f,t[2*b],t[2*b+1],t[2*y],t[2*y+1])>=0;)if(b=y,b===c){b=-1;break}if(-1===b)continue;let A=this._addTriangle(b,o,s[b],-1,-1,e[b]);e[o]=this._legalize(A+2),e[b]=A,m++;let k=s[b];for(;y=s[k],u(a,f,t[2*k],t[2*k+1],t[2*y],t[2*y+1])<0;)A=this._addTriangle(k,o,y,e[o],-1,e[k]),e[o]=this._legalize(A+2),s[k]=k,m--,k=y;if(b===c)for(;y=i[b],u(a,f,t[2*y],t[2*y+1],t[2*b],t[2*b+1])<0;)A=this._addTriangle(y,o,b,-1,e[b],e[y]),this._legalize(A+2),e[y]=A,s[b]=b,m--,b=y;this._hullStart=i[o]=b,s[b]=i[k]=o,s[o]=k,n[this._hashKey(a,f)]=o,n[this._hashKey(t[2*b],t[2*b+1])]=b}this.hull=new Uint32Array(m);for(let t=0,i=this._hullStart;t<m;t++)this.hull[t]=i,i=s[i];this.triangles=this._triangles.subarray(0,this.trianglesLen),this.halfedges=this._halfedges.subarray(0,this.trianglesLen)}_hashKey(t,i){return Math.floor(function(t,i){const s=t/(Math.abs(t)+Math.abs(i));return(i>0?3-s:1+s)/4}(t-this._cx,i-this._cy)*this._hashSize)%this._hashSize}_legalize(t){const{_triangles:i,_halfedges:s,coords:e}=this;let n=0,h=0;for(;;){const r=s[t],l=t-t%3;if(h=l+(t+2)%3,-1===r){if(0===n)break;t=d[--n];continue}const o=r-r%3,a=l+(t+1)%3,f=o+(r+2)%3,c=i[h],u=i[t],_=i[a],g=i[f];if(w(e[2*c],e[2*c+1],e[2*u],e[2*u+1],e[2*_],e[2*_+1],e[2*g],e[2*g+1])){i[t]=g,i[r]=c;const e=s[f];if(-1===e){let i=this._hullStart;do{if(this._hullTri[i]===f){this._hullTri[i]=t;break}i=this._hullPrev[i]}while(i!==this._hullStart)}this._link(t,e),this._link(r,s[h]),this._link(h,f);const l=o+(r+1)%3;n<d.length&&(d[n++]=l)}else{if(0===n)break;t=d[--n]}}return h}_link(t,i){this._halfedges[t]=i,-1!==i&&(this._halfedges[i]=t)}_addTriangle(t,i,s,e,n,h){const r=this.trianglesLen;return this._triangles[r]=t,this._triangles[r+1]=i,this._triangles[r+2]=s,this._link(r,e),this._link(r+1,n),this._link(r+2,h),this.trianglesLen+=3,r}}function y(t,i,s,e){const n=t-s,h=i-e;return n*n+h*h}function w(t,i,s,e,n,h,r,l){const o=t-r,a=i-l,f=s-r,c=e-l,u=n-r,_=h-l,d=f*f+c*c,g=u*u+_*_;return o*(c*g-d*_)-a*(f*g-d*u)+(o*o+a*a)*(f*_-c*u)<0}function b(t,i,s,e,n,h){const r=s-t,l=e-i,o=n-t,a=h-i,f=r*r+l*l,c=o*o+a*a,u=.5/(r*a-l*o),_=(a*f-l*c)*u,d=(r*c-o*f)*u;return _*_+d*d}function A(t,i,s,e){if(e-s<=20)for(let n=s+1;n<=e;n++){const e=t[n],h=i[e];let r=n-1;for(;r>=s&&i[t[r]]>h;)t[r+1]=t[r--];t[r+1]=e}else{let n=s+1,h=e;k(t,s+e>>1,n),i[t[s]]>i[t[e]]&&k(t,s,e),i[t[n]]>i[t[e]]&&k(t,n,e),i[t[s]]>i[t[n]]&&k(t,s,n);const r=t[n],l=i[r];for(;;){do{n++}while(i[t[n]]<l);do{h--}while(i[t[h]]>l);if(h<n)break;k(t,n,h)}t[s+1]=t[h],t[h]=r,e-n+1>=h-s?(A(t,i,n,e),A(t,i,s,h-1)):(A(t,i,s,h-1),A(t,i,n,e))}}function k(t,i,s){const e=t[i];t[i]=t[s],t[s]=e}function M(t){return t[0]}function p(t){return t[1]}return g}));
+</script>
+<script src="lib/plotly.min.js"></script>
+<script>
+/* ===== núcleo de cálculo (sin DOM) ===== */
+const RAD=Math.PI/180;
+function parseDXF(txt){
+  const L=txt.split(/\r?\n/);if(L.length<4)throw new Error('Archivo vacío.');
+  if(txt.slice(0,22).includes('AutoCAD Binary DXF'))throw new Error('DXF binario: guárdelo como DXF ASCII.');
+  const ents=[];let i=0,inEnt=false,cur=null;
+  while(i<L.length-1){
+    const code=parseInt(L[i],10),val=(L[i+1]||'').trim();i+=2;
+    if(code===0){
+      if(val==='SECTION'){continue;}
+      if(cur)ents.push(cur);cur=null;
+      if(val==='ENDSEC'){inEnt=false;continue;}
+      if(inEnt)cur={t:val,layer:'0',g:[]};
+      continue;}
+    if(code===2&&!cur&&val==='ENTITIES'){inEnt=true;continue;}
+    if(cur){if(code===8)cur.layer=val;cur.g.push(code,parseFloat(val));}
+  }
+  if(cur)ents.push(cur);
+  // agrupar POLYLINE + VERTEX
+  const polys=[];let pl=null;
+  const grab=(g,c)=>{const o=[];for(let k=0;k<g.length;k+=2)if(g[k]===c)o.push(g[k+1]);return o;};
+  for(const e of ents){
+    if(e.t==='POLYLINE'){pl={layer:e.layer,elev:(grab(e.g,30)[0])||0,flag:(grab(e.g,70)[0])||0,v:[]};continue;}
+    if(e.t==='VERTEX'&&pl){const x=grab(e.g,10)[0],y=grab(e.g,20)[0],z=grab(e.g,30)[0]||0;const f=grab(e.g,70)[0]||0;
+      if(!(f&128&&!(f&64)))pl.v.push([x,y,(pl.flag&8||pl.flag&16||pl.flag&64)?z:pl.elev]);continue;}
+    if(e.t==='SEQEND'&&pl){polys.push({layer:pl.layer,p:pl.v,closed:pl.flag&1});pl=null;continue;}
+    if(e.t==='LWPOLYLINE'){const xs=grab(e.g,10),ys=grab(e.g,20),z=grab(e.g,38)[0]||0;polys.push({layer:e.layer,p:xs.map((x,k)=>[x,ys[k],z]),closed:(grab(e.g,70)[0]||0)&1});}
+    else if(e.t==='LINE'){polys.push({layer:e.layer,p:[[grab(e.g,10)[0],grab(e.g,20)[0],grab(e.g,30)[0]||0],[grab(e.g,11)[0],grab(e.g,21)[0],grab(e.g,31)[0]||0]]});}
+    else if(e.t==='POINT'){polys.push({layer:e.layer,p:[[grab(e.g,10)[0],grab(e.g,20)[0],grab(e.g,30)[0]||0]]});}
+    else if(e.t==='3DFACE'){const p=[];for(let k=0;k<4;k++)p.push([grab(e.g,10+k)[0],grab(e.g,20+k)[0],grab(e.g,30+k)[0]||0]);polys.push({layer:e.layer,p});}
+  }
+  return polys.filter(q=>q.p.length&&q.p.every(v=>isFinite(v[0])&&isFinite(v[1])&&isFinite(v[2])));
+}
+function layersOf(polys){const m=new Map();for(const q of polys){const o=m.get(q.layer)||{n:0,zero:0};o.n++;if(q.p.every(v=>v[2]===0))o.zero++;m.set(q.layer,o);}return m;}
+function ptsFrom(polys,skip,step){
+  const nonzero=polys.some(q=>q.p.some(v=>v[2]!==0));let out=[],omit=0;
+  for(const q of polys){
+    if(skip.has(q.layer))continue;
+    if(nonzero&&q.p.every(v=>v[2]===0)){omit++;continue;}
+    const p=q.p;out.push(p[0]);
+    for(let k=1;k<p.length;k++){const a=p[k-1],b=p[k],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/step);
+      for(let s=1;s<n;s++)out.push([a[0]+(b[0]-a[0])*s/n,a[1]+(b[1]-a[1])*s/n,a[2]+(b[2]-a[2])*s/n]);out.push(b);}
+  }
+  return{pts:out,omit};
+}
+function parseXYZ(txt){
+  const out=[];for(const raw of txt.split(/\r?\n/)){const l=raw.trim();if(!l||l[0]==='#')continue;
+    const p=(l.includes(';')?l.split(';').map(v=>v.replace(',','.')):l.includes('\t')?l.split('\t').map(v=>v.replace(',','.')):l.split(/[,\s]+/)).map(Number);
+    if(p.length>=3&&p.slice(0,3).every(isFinite))out.push(p.slice(0,3));}
+  return out;
+}
+function niceCell(c){const s=[1,2,2.5,5,10,20,25,50,100,200,250,500];return s.find(v=>v>=c)||Math.ceil(c/100)*100;}
+function gridFromPts(pts,maxCells,cellIn){
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const p of pts){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1];}
+  const cell=cellIn||niceCell(Math.sqrt((x1-x0)*(y1-y0)/maxCells));
+  x0=Math.floor(x0/cell)*cell;y0=Math.floor(y0/cell)*cell;
+  const nx=Math.floor((x1-x0)/cell)+1,ny=Math.floor((y1-y0)/cell)+1,z=new Float64Array(nx*ny).fill(NaN);
+  // deduplicar en planta
+  const seen=new Set(),P=[];for(const p of pts){const k=Math.round(p[0]*100)+'_'+Math.round(p[1]*100);if(!seen.has(k)){seen.add(k);P.push(p);}}
+  const co=new Float64Array(P.length*2);P.forEach((p,k)=>{co[2*k]=p[0]-x0;co[2*k+1]=p[1]-y0;});
+  const tri=new Delaunator(co).triangles;
+  for(let t=0;t<tri.length;t+=3){
+    const a=P[tri[t]],b=P[tri[t+1]],c=P[tri[t+2]];
+    const det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(det)<1e-9)continue;
+    const i0=Math.max(0,Math.ceil((Math.min(a[0],b[0],c[0])-x0)/cell)),i1=Math.min(nx-1,Math.floor((Math.max(a[0],b[0],c[0])-x0)/cell));
+    const j0=Math.max(0,Math.ceil((Math.min(a[1],b[1],c[1])-y0)/cell)),j1=Math.min(ny-1,Math.floor((Math.max(a[1],b[1],c[1])-y0)/cell));
+    for(let j=j0;j<=j1;j++){const y=y0+j*cell;for(let i=i0;i<=i1;i++){const x=x0+i*cell;
+      const l1=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/det,l2=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/det,l3=1-l1-l2;
+      if(l1>=-1e-9&&l2>=-1e-9&&l3>=-1e-9)z[j*nx+i]=l1*a[2]+l2*b[2]+l3*c[2];}}
+  }
+  return{nx,ny,cell,x0,y0,z};
+}
+function slopeGrid(T){const{nx,ny,cell,z}=T,s=new Float32Array(nx*ny);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const iL=Math.max(0,i-1),iR=Math.min(nx-1,i+1),jD=Math.max(0,j-1),jU=Math.min(ny-1,j+1);
+    const gx=(z[j*nx+iR]-z[j*nx+iL])/((iR-iL)*cell),gy=(z[jU*nx+i]-z[jD*nx+i])/((jU-jD)*cell);s[j*nx+i]=Math.atan(Math.hypot(gx,gy))/RAD;}
+  return s;}
+/* caída bajo la corona (m) para corona rectangular rotada: caras a ángulo de reposo y bermas */
+function dropGrid(T,G){
+  const{nx,ny,cell,x0,y0}=T,ta=Math.tan(G.alfa*RAD),a=G.h/ta,per=a+G.b,c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD),out=new Float64Array(nx*ny);
+  for(let j=0;j<ny;j++){const dy=y0+j*cell-G.cy;for(let i=0;i<nx;i++){const dx=x0+i*cell-G.cx;
+    const u=dx*c+dy*s,v=-dx*s+dy*c,d=Math.max(Math.abs(u)-G.ax/2,Math.abs(v)-G.ay/2);
+    if(d<=0){out[j*nx+i]=0;continue;}const k=Math.floor(d/per),r=d-k*per;out[j*nx+i]=k*G.h+(r<a?r*ta:G.h);}}
+  return out;}
+function volAt(T,dr,Zc){const z=T.z,A=T.cell*T.cell;let V=0,zmin=Infinity;
+  for(let k=0;k<z.length;k++){const e=Zc-dr[k]-z[k];if(e>0){V+=e;if(z[k]<zmin)zmin=z[k];}}
+  return{V:V*A/1e6,H:isFinite(zmin)?Zc-zmin:0};}
+function zRange(T){let lo=Infinity,hi=-Infinity;for(const v of T.z)if(isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v;}return[lo,hi];}
+function solveZc(T,dr,target,key){let[lo,hi]=zRange(T);hi+=1500;
+  for(let it=0;it<48;it++){const m=(lo+hi)/2;if(volAt(T,dr,m)[key]<target)lo=m;else hi=m;}return(lo+hi)/2;}
+/* modo altura máxima: la corona más chica que, con H = Hmax, recibe el volumen; si ninguna cabe, la de mayor capacidad */
+function solveScale(T,G,V,Hmax){
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(let j=0;j<T.ny;j++)for(let i=0;i<T.nx;i++)if(isFinite(T.z[j*T.nx+i])){const x=T.x0+i*T.cell,y=T.y0+j*T.cell;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  const c=Math.abs(Math.cos(G.rot*RAD)),s=Math.abs(Math.sin(G.rot*RAD)),ex=(G.ax*c+G.ay*s)/2,ey=(G.ax*s+G.ay*c)/2;
+  const smax=Math.max(0.05,Math.min((G.cx-x0)/ex,(x1-G.cx)/ex,(G.cy-y0)/ey,(y1-G.cy)/ey));
+  const vAt=m=>{const g={...G,ax:G.ax*m,ay:G.ay*m},dr=dropGrid(T,g);return volAt(T,dr,solveZc(T,dr,Hmax,'H')).V;};
+  const N=24,scan=[];let prev=0.03,bv=-1;
+  for(let q=1;q<=N;q++){const m=0.03+(smax-0.03)*q/N,v=vAt(m);scan.push([m,v]);if(v>bv)bv=v;
+    if(v>=V){let lo=prev,hi=m;for(let it=0;it<18;it++){const md=(lo+hi)/2;if(vAt(md)<V)lo=md;else hi=md;}return{s:hi,capped:false};}
+    prev=m;}
+  return{s:scan.find(p=>p[1]>=0.98*bv)[0],capped:true};
+}
+function evaluate(T,SL,dr,Zc,h){
+  const{nx,ny,z}=T,A=T.cell*T.cell,th=new Float32Array(nx*ny);let V=0,n=0,hm=0,zmin=Infinity,edge=false,ss=0,smax=0;const cls=[0,0,0,0];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i,e=Zc-dr[k]-z[k];
+    if(e>0){th[k]=e;V+=e;n++;if(e>hm)hm=e;if(z[k]<zmin)zmin=z[k];const s=SL[k];if(isFinite(s)){ss+=s;if(s>smax)smax=s;cls[s<10?0:s<25?1:s<32?2:3]++;}
+      if(i===0||j===0||i===nx-1||j===ny-1||!isFinite(z[k-1]??NaN)||!isFinite(z[k+1]??NaN)||!isFinite(z[k-nx]??NaN)||!isFinite(z[k+nx]??NaN))edge=true;}}
+  const Ht=n?Zc-zmin:0,lev=[];
+  if(n){const NL=Math.ceil(Ht/h-1e-9);for(let q=0;q<NL;q++)lev.push(0);
+    for(let k=0;k<z.length;k++){const e=th[k];if(e<=0)continue;const bot=z[k],top=z[k]+e;
+      for(let q=Math.max(0,Math.floor((Zc-top)/h));q<NL;q++){const hi=Zc-q*h,lo=hi-h;const o=Math.min(hi,top)-Math.max(lo,bot);if(o>0)lev[q]+=o;if(lo<=bot)break;}}
+    for(let q=0;q<lev.length;q++)lev[q]*=A/1e6;}
+  return{V:V*A/1e6,A:n*A/1e4,n,hmax:hm,Htot:Ht,nlev:n?Math.ceil(Ht/h-1e-9):0,smean:n?ss/n:0,smax,cls,edge,th,lev,Zc};
+}
+/* curvas de nivel por marching squares, unidas en polilíneas */
+function contours(T,f,level){
+  const{nx,ny,cell,x0,y0}=T,segs=[],P=new Map();
+  const tab=[[],[[3,0]],[[0,1]],[[3,1]],[[1,2]],[[3,2],[0,1]],[[0,2]],[[3,2]],[[2,3]],[[2,0]],[[2,1],[3,0]],[[2,1]],[[1,3]],[[1,0]],[[0,3]],[]];
+  const pt=(i,j,e)=>{let k,ax,ay,bx,by;
+    if(e===0){k='h'+(j*nx+i);ax=i;ay=j;bx=i+1;by=j;}else if(e===2){k='h'+((j+1)*nx+i);ax=i;ay=j+1;bx=i+1;by=j+1;}
+    else if(e===3){k='v'+(j*nx+i);ax=i;ay=j;bx=i;by=j+1;}else{k='v'+(j*nx+i+1);ax=i+1;ay=j;bx=i+1;by=j+1;}
+    if(!P.has(k)){const va=f[ay*nx+ax],vb=f[by*nx+bx],t=(level-va)/(vb-va);P.set(k,[x0+(ax+(bx-ax)*t)*cell,y0+(ay+(by-ay)*t)*cell]);}return k;};
+  for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){
+    const a=f[j*nx+i],b=f[j*nx+i+1],c=f[(j+1)*nx+i+1],d=f[(j+1)*nx+i];if(!(isFinite(a)&&isFinite(b)&&isFinite(c)&&isFinite(d)))continue;
+    const idx=(a>level?1:0)|(b>level?2:0)|(c>level?4:0)|(d>level?8:0);for(const s of tab[idx])segs.push([pt(i,j,s[0]),pt(i,j,s[1])]);}
+  const adj=new Map();segs.forEach((s,n)=>{for(const k of s){if(!adj.has(k))adj.set(k,[]);adj.get(k).push(n);}});
+  const used=new Uint8Array(segs.length),lines=[];
+  for(let n=0;n<segs.length;n++){if(used[n])continue;used[n]=1;const line=[segs[n][0],segs[n][1]];
+    for(const dir of[1,0]){for(;;){const end=dir?line[line.length-1]:line[0];const nx2=(adj.get(end)||[]).find(m=>!used[m]);if(nx2==null)break;used[nx2]=1;
+      const s=segs[nx2],o=s[0]===end?s[1]:s[0];if(dir)line.push(o);else line.unshift(o);}}
+    lines.push(line.map(k=>P.get(k)));}
+  return lines;
+}
+function dxfOut(layers){
+  const o=['0','SECTION','2','ENTITIES'];
+  for(const L of layers)for(const ln of L.lines){
+    const is3=L.z3;o.push('0','POLYLINE','8',L.name,'62',String(L.color),'66','1','10','0','20','0','30',is3?'0':String(L.elev(ln)),'70',String((is3?8:0)|(ln.closed?1:0)));
+    for(const p of ln){o.push('0','VERTEX','8',L.name,'10',p[0].toFixed(3),'20',p[1].toFixed(3),'30',(is3?p[2]:L.elev(ln)).toFixed(3),'70',is3?'32':'0');}
+    o.push('0','SEQEND','8',L.name);}
+  o.push('0','ENDSEC','0','EOF');return o.join('\n');
+}
+
+{
+const $=id=>document.getElementById(id);
+const nf=(x,d=1)=>isFinite(x)?x.toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(id,d)=>{const v=parseFloat($(id).value);return isFinite(v)?v:d;};
+let T=null,SL=null,polys=null,mode='vol',view='3d',R=null,G=null,DR=null,src='ejemplo';
+const busy=on=>{$('busy').style.display=on?'block':'none';};
+
+function ejemplo(){
+  const n=161,c=25,z=new Float64Array(n*n),m=2000,s=Math.tan(6*RAD);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=i*c,y=j*c,eje=x-m-0.15*(y-m)-80*Math.sin(y/600);
+    z[j*n+i]=1480+(y-m)*Math.tan(2.5*RAD)+Math.max(0,Math.abs(eje)-60)*s;}
+  T={nx:n,ny:n,cell:c,x0:0,y0:0,z};src='ejemplo';polys=null;$('laybox').hidden=true;
+  $('tmsg').textContent='Ejemplo: quebrada sintética de 4 × 4 km, celdas de 25 m.';
+  setTer(2000,2000);
+}
+function setTer(cx,cy){SL=slopeGrid(T);$('cx').value=Math.round(cx);$('cy').value=Math.round(cy);$('rank').innerHTML='';recalc();}
+function centroDatos(){let sx=0,sy=0,n=0;for(let j=0;j<T.ny;j++)for(let i=0;i<T.nx;i++)if(isFinite(T.z[j*T.nx+i])){sx+=i;sy+=j;n++;}
+  return[T.x0+sx/n*T.cell,T.y0+sy/n*T.cell];}
+function buildFromPolys(keepCenter){
+  const skip=new Set([...$('lays').querySelectorAll('input')].filter(c=>!c.checked).map(c=>c.value));
+  const cel=+$('cel').value;
+  const{pts,omit}=ptsFrom(polys,skip,cel||30);
+  if(pts.length<3)throw new Error('No hay puntos en las capas elegidas.');
+  T=gridFromPts(pts,90000,cel||0);
+  const[lo,hi]=zRange(T);
+  $('tmsg').textContent=`${nf(pts.length,0)} puntos → grilla ${T.nx} × ${T.ny} de ${T.cell} m; cotas ${nf(lo,0)} a ${nf(hi,0)} m.`+(omit?` Se omitieron ${omit} entidades en cota 0 (marcos o límites).`:'');
+  const c=keepCenter?[num('cx',0),num('cy',0)]:centroDatos();setTer(c[0],c[1]);
+}
+function loadFile(f){
+  busy(true);$('tmsg').classList.remove('err');
+  f.text().then(txt=>{setTimeout(()=>{try{
+    if(/\.dxf$/i.test(f.name)){polys=parseDXF(txt);if(!polys.length)throw new Error('El DXF no tiene polilíneas, líneas, 3DFACE ni puntos.');
+      const L=layersOf(polys);$('lays').innerHTML=[...L].map(([k,o])=>`<label><input type="checkbox" value="${esc(k)}" ${o.zero===o.n&&L.size>1?'':'checked'}>${esc(k)} <span style="color:var(--mut)">(${o.n})</span></label>`).join('');
+      $('laybox').hidden=false;src=f.name;buildFromPolys(false);}
+    else{const p=parseXYZ(txt);if(p.length<3)throw new Error('El CSV necesita columnas x, y, z.');polys=[{layer:'CSV',p}];$('laybox').hidden=true;src=f.name;buildFromPolys(false);}
+  }catch(e){$('tmsg').textContent='No se pudo leer: '+e.message;$('tmsg').classList.add('err');}busy(false);},30);});
+}
+
+function geom(){return{cx:num('cx',0),cy:num('cy',0),ax:num('ax',1471),ay:num('ay',1471),rot:num('rot',0),h:num('h',30),alfa:num('alfa',37),b:num('b',30)};}
+function vreq(){return num('ton',300)/num('den',2.6)*num('esp',1.3);}
+function recalc(){
+  if(!T)return;busy(true);
+  setTimeout(()=>{try{
+    G=geom();const V=vreq(),Hm=num('hmax',60);let scale=1,capped=false;
+    if(mode==='max'){const q=solveScale(T,G,V,Hm);scale=q.s;capped=q.capped;G={...G,ax:G.ax*scale,ay:G.ay*scale};}
+    DR=dropGrid(T,G);
+    const Zc=mode==='vol'?solveZc(T,DR,V,'V'):solveZc(T,DR,mode==='alt'?num('halt',60):Hm,'H');
+    R=evaluate(T,SL,DR,Zc,G.h);R.scale=scale;R.capped=capped;R.Vreq=V;R.Hm=Hm;
+    show();}catch(e){console.error(e);}busy(false);},20);
+}
+const fig=(v,u,lab,cls='')=>`<div class="fig1 ${cls}"><b>${v}<small style="font-size:.55em;font-weight:600"> ${u}</small></b><span>${lab}</span></div>`;
+function show(){
+  const r=R,over=r.Htot>r.Hm+0.5,dv=r.V-r.Vreq;
+  $('figs').innerHTML=fig(nf(r.V),'Mm³',mode==='vol'?'volumen (= requerido)':`volumen; requerido ${nf(r.Vreq)}`,Math.abs(dv)/r.Vreq<0.02?'good':'warn')+
+    fig(nf(r.Htot,0),'m',`altura pie a corona; máx. ${nf(r.Hm,0)}`,over?'warn':'good')+
+    fig(nf(r.Zc,0),'m','cota de corona')+fig(nf(r.A),'ha','huella')+
+    fig(`${nf(G.ax,0)} × ${nf(G.ay,0)}`,'m',mode==='max'?'corona ajustada':'corona','wide')+
+    fig(nf(r.smean),'°','pendiente media de fundación',r.smean<10?'good':'warn');
+  const L=[],n=r.n||1,pc=r.cls.map(c=>c/n*100);
+  if(!r.n)L.push(['e','La corona queda bajo el terreno: suba la cota, cambie el modo o mueva el centro.']);
+  else{
+    L.push([over?'e':'',`${r.nlev} levante${r.nlev>1?'s':''} de ${nf(G.h,0)} m; relleno máximo ${nf(r.hmax,0)} m; ${nf(r.Htot,0)} m de pie a corona frente a ${nf(r.Hm,0)} m permitidos.`+(over?' Excede la altura máxima: use el modo «Volumen con H máx.», agrande la corona o cambie de sitio.':'')]);
+    if(mode==='max')L.push([r.capped?'e':'',r.capped?`Con H ≤ ${nf(r.Hm,0)} m este sitio admite como máximo ${nf(r.V)} Mm³ con la corona más grande que cabe en la topografía: faltan ${nf(r.Vreq-r.V)} Mm³. Pruebe otra ubicación o un segundo botadero.`:`Para no superar ${nf(r.Hm,0)} m la corona debe medir ${nf(G.ax,0)} × ${nf(G.ay,0)} m (factor ${nf(r.scale,2)} sobre la corona indicada).`]);
+    if(mode==='alt'&&Math.abs(dv)/r.Vreq>0.02)L.push(['w',`Con ${nf(num('halt',60),0)} m de altura el botadero recibe ${nf(r.V)} Mm³: ${dv>0?'sobran':'faltan'} ${nf(Math.abs(dv))} Mm³ respecto del requerido.`]);
+    L.push([r.smax>=25||pc[2]+pc[3]>5?'e':r.smean>=10||r.smax>=15?'w':'',`Fundación: pendiente media ${nf(r.smean)}°, máxima ${nf(r.smax)}°.`+(r.smean>=10||r.smax>=15?' Sobre 10 a 15° la base favorece el deslizamiento: exige caracterización, drenaje basal y análisis de estabilidad (Hawley y Cunning, 2017).':'')]);
+    if(r.edge)L.push(['e','El botadero llega al borde de los datos: el resultado necesita más topografía alrededor.']);
+  }
+  $('alerts').innerHTML=L.map(a=>`<li class="${a[0]}">${a[1]}</li>`).join('');
+  const vmx=Math.max(...r.lev,1e-9);
+  $('lev').innerHTML=r.lev.map((v,q)=>`<tr><td>${q+1}</td><td class="n">${nf(r.Zc-(q+1)*G.h,0)} – ${nf(r.Zc-q*G.h,0)}</td><td class="n">${nf(v,1)}</td><td><div class="bar" style="width:${v/vmx*100}%"></div></td></tr>`).join('')||'<tr><td colspan="4">Sin relleno</td></tr>';
+  const nm=['Plana <10°','Moderada 10–25°','Pronunciada 25–32°','Extrema >32°'],cc=['var(--ok)','var(--amb)','#d9772b','var(--red)'];
+  $('cls').innerHTML=nm.map((k,q)=>`<tr><td>${k}</td><td class="n">${nf(pc[q],0)}</td><td><div class="bar" style="width:${pc[q]}%;background:${cc[q]}"></div></td></tr>`).join('');
+  draw();
+}
+
+/* ---------- gráficos ---------- */
+const tierra=[[0,'#efdcb8'],[0.5,'#cfa26a'],[1,'#8a5a33']];
+function sub(){const st=Math.max(1,Math.ceil(Math.max(T.nx,T.ny)/230)),xs=[],ys=[];for(let i=0;i<T.nx;i+=st)xs.push(T.x0+i*T.cell);for(let j=0;j<T.ny;j+=st)ys.push(T.y0+j*T.cell);
+  const g=f=>{const o=[];for(let j=0;j<T.ny;j+=st){const r=[];for(let i=0;i<T.nx;i+=st){const v=f(j*T.nx+i);r.push(isFinite(v)?v:null);}o.push(r);}return o;};return{xs,ys,g};}
+function crest(){const c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD),p=[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([u,v])=>{u*=G.ax/2;v*=G.ay/2;return[G.cx+u*c-v*s,G.cy+u*s+v*c];});return p;}
+function draw(){
+  const col=$('col').value,byTh=$('byTh').checked,{xs,ys,g}=sub(),th=R.th;
+  const dumpScale=byTh?[[0,'#dfe8f4'],[1,col]]:[[0,col],[1,col]];
+  const cfg={displaylogo:false,responsive:true,locale:'es'};
+  const font={family:'Archivo, system-ui, sans-serif',size:14};
+  if(view==='3d'){
+    const zt=g(k=>T.z[k]),zb=g(k=>th[k]>0.3?T.z[k]+th[k]+0.5:NaN),sc=g(k=>th[k]>0.3?th[k]:NaN);
+    let[lo,hi]=zRange(T);hi=Math.max(hi,R.Zc);const rx=xs[xs.length-1]-xs[0],ry=ys[ys.length-1]-ys[0],s=Math.max(rx,ry),ve=num('vex',2);
+    const cr=crest();
+    Plotly.react('plot',[
+      {type:'surface',x:xs,y:ys,z:zt,colorscale:tierra,showscale:false,name:'Terreno',hovertemplate:'E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m<extra>Terreno</extra>',lighting:{ambient:.6,diffuse:.8,roughness:.9}},
+      {type:'surface',x:xs,y:ys,z:zb,surfacecolor:sc,cmin:0,cmax:Math.max(R.hmax,1),colorscale:dumpScale,showscale:byTh,colorbar:{title:{text:'Espesor (m)'},len:.6},name:'Botadero',customdata:sc,hovertemplate:'Cota %{z:.1f} m<br>Espesor %{customdata:.1f} m<extra>Botadero</extra>',lighting:{ambient:.55,diffuse:.9,specular:.15,roughness:.7}},
+      {type:'scatter3d',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),z:cr.map(()=>R.Zc+1),line:{color:'#c0392b',width:5},name:'Corona',hoverinfo:'skip'}],
+      {uirevision:'k',margin:{l:0,r:0,t:0,b:0},font,showlegend:false,paper_bgcolor:'#fff',
+       scene:{aspectmode:'manual',aspectratio:{x:rx/s,y:ry/s,z:Math.max((hi-lo)*ve/s,.04)},xaxis:{title:{text:'Este (m)'}},yaxis:{title:{text:'Norte (m)'}},zaxis:{title:{text:'Cota (m)'}},camera:{eye:{x:-1.3,y:-1.5,z:.9}}}},cfg);
+    $('vcap').textContent='Arrastre para girar; rueda para acercar.';
+  }else if(view==='plan'){
+    const zt=g(k=>T.z[k]),tz=g(k=>th[k]>0.3?th[k]:NaN),cr=crest();let[lo,hi]=zRange(T);
+    const step=[1,2,5,10,20,25,50,100].find(v=>(hi-lo)/v<=40)||200;
+    Plotly.react('plot',[
+      {type:'heatmap',x:xs,y:ys,z:zt,colorscale:tierra,showscale:false,hovertemplate:'E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m<extra></extra>'},
+      {type:'contour',x:xs,y:ys,z:zt,contours:{coloring:'none',start:Math.ceil(lo/step)*step,end:hi,size:step,showlabels:true,labelfont:{size:11,color:'#5b4630'}},line:{color:'rgba(90,60,30,.55)',width:1},showscale:false,hoverinfo:'skip'},
+      {type:'heatmap',x:xs,y:ys,z:tz,zmin:0,zmax:Math.max(R.hmax,1),colorscale:dumpScale,opacity:byTh?.9:.8,showscale:byTh,colorbar:{title:{text:'Espesor (m)'}},hovertemplate:'Espesor %{z:.1f} m<extra>Botadero</extra>'},
+      {type:'scatter',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),line:{color:'#c0392b',width:2.5,dash:'dash'},hoverinfo:'skip'},
+      {type:'scatter',mode:'markers',x:[G.cx],y:[G.cy],marker:{size:12,color:'#fff',line:{color:'#000',width:2}},hoverinfo:'skip'}],
+      {uirevision:'k',margin:{l:60,r:10,t:10,b:40},font,showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#2b2621',
+       xaxis:{title:{text:'Este (m)'},constrain:'domain'},yaxis:{title:{text:'Norte (m)'},scaleanchor:'x'},dragmode:'pan'},cfg);
+    $('vcap').textContent=`Clic para mover el centro. Curvas cada ${step} m.`;
+  }else{
+    let lo=Infinity;for(let k=0;k<T.z.length;k++)if(DR[k]===0&&isFinite(T.z[k])&&T.z[k]<lo)lo=T.z[k];if(!isFinite(lo))lo=zRange(T)[0];
+    const top=Math.max(R.Zc,lo+R.Hm)*1+Math.max(R.Hm,R.Htot)*0.6,P=[];
+    for(let q=1;q<=50;q++){const zc=lo+(top-lo)*q/50,v=volAt(T,DR,zc);if(v.V>0)P.push([v.H,v.V]);}
+    Plotly.react('plot',[
+      {type:'scatter',mode:'lines',x:P.map(p=>p[0]),y:P.map(p=>p[1]),line:{color:$('col').value,width:4},name:'Capacidad',hovertemplate:'H %{x:.0f} m<br>%{y:.1f} Mm³<extra></extra>'},
+      {type:'scatter',mode:'markers',x:[R.Htot],y:[R.V],marker:{size:13,color:'#c0392b'},name:'Diseño actual',hovertemplate:'Actual: H %{x:.0f} m, %{y:.1f} Mm³<extra></extra>'}],
+      {margin:{l:70,r:20,t:20,b:55},font,showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#fff',
+       xaxis:{title:{text:'Altura pie a corona (m)'},gridcolor:'#eee',zeroline:false},yaxis:{title:{text:'Capacidad (Mm³)'},gridcolor:'#eee',zeroline:false},
+       shapes:[{type:'line',xref:'x',yref:'paper',x0:R.Hm,x1:R.Hm,y0:0,y1:1,line:{color:'#b8322a',dash:'dash'}},{type:'line',xref:'paper',yref:'y',x0:0,x1:1,y0:R.Vreq,y1:R.Vreq,line:{color:'#2d7a4b',dash:'dash'}}],
+       annotations:[{x:R.Hm,y:1,yref:'paper',text:`H máx. ${nf(R.Hm,0)} m`,showarrow:false,xanchor:'left',yanchor:'top',font:{color:'#b8322a'}},{x:0,xref:'paper',y:R.Vreq,text:`requerido ${nf(R.Vreq)} Mm³`,showarrow:false,xanchor:'left',yanchor:'bottom',font:{color:'#2d7a4b'}}]},cfg);
+    $('vcap').textContent='Para esta corona y ubicación: cuánto cabe según la altura.';
+  }
+  const pl=$('plot');if(!pl._bound){pl._bound=1;pl.on('plotly_click',e=>{if(view!=='plan')return;const p=e.points&&e.points[0];if(!p)return;$('cx').value=Math.round(p.x);$('cy').value=Math.round(p.y);recalc();});}
+}
+
+/* ---------- sugerir ubicación ---------- */
+function sugerir(){
+  const n=10,V=vreq(),G0=geom(),half=Math.hypot(G0.ax,G0.ay)/2;
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(let j=0;j<T.ny;j++)for(let i=0;i<T.nx;i++)if(isFinite(T.z[j*T.nx+i])){const x=T.x0+i*T.cell,y=T.y0+j*T.cell;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+  const C=[];for(let a=0;a<n;a++)for(let c=0;c<n;c++)C.push([x0+half+(x1-x0-2*half)*(c+.5)/n,y0+half+(y1-y0-2*half)*(a+.5)/n]);
+  const out=[];let k=0;$('bSug').disabled=true;
+  const step=()=>{const t0=performance.now();
+    while(k<C.length&&performance.now()-t0<60){const[cx,cy]=C[k++];const g={...G0,cx,cy},dr=dropGrid(T,g);
+      const zc=solveZc(T,dr,V,'V'),r=evaluate(T,SL,dr,zc,G0.h);if(r.n&&!r.edge&&isFinite(r.Htot))out.push({cx,cy,H:r.Htot,s:r.smean});}
+    $('rank').innerHTML=`<p class="msg">Probando ubicaciones… ${k} de ${C.length}</p>`;
+    if(k<C.length){setTimeout(step,0);return;}
+    $('bSug').disabled=false;const Hm=num('hmax',60);
+    out.sort((a,b)=>((a.H>Hm)-(b.H>Hm))||(a.H+3*a.s)-(b.H+3*b.s));
+    $('rank').innerHTML=out.length?`<p class="msg">Mejores de ${C.length} centros (menor altura y pendiente, volumen ${nf(V)} Mm³):</p>`+out.slice(0,5).map((o,q)=>`<div class="row" style="margin:4px 0"><button type="button" class="ghost" data-x="${o.cx}" data-y="${o.cy}">Usar ${q+1}</button><span style="font-size:14px">${nf(o.H,0)} m, ${nf(o.s)}°${o.H>Hm+0.5?' <b style="color:var(--red)">excede H máx.</b>':''}</span></div>`).join(''):'<p class="msg err">Ningún centro factible con esta corona.</p>';
+  };step();
+}
+$('rank').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('cx').value=Math.round(+b.dataset.x);$('cy').value=Math.round(+b.dataset.y);recalc();});
+
+/* ---------- exportar ---------- */
+function zipUno(nombre,txt){/* ZIP sin compresión con un archivo */
+  const d=new TextEncoder().encode(txt),n=new TextEncoder().encode(nombre);let c=~0;
+  for(let i=0;i<d.length;i++){c^=d[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}c=~c>>>0;
+  const h=(sig,extra)=>{const b=new DataView(new ArrayBuffer(extra));b.setUint32(0,sig,true);return b;};
+  const lf=h(0x04034b50,30);lf.setUint16(4,20,true);lf.setUint32(14,c,true);lf.setUint32(18,d.length,true);lf.setUint32(22,d.length,true);lf.setUint16(26,n.length,true);
+  const cd=h(0x02014b50,46);cd.setUint16(4,20,true);cd.setUint16(6,20,true);cd.setUint32(16,c,true);cd.setUint32(20,d.length,true);cd.setUint32(24,d.length,true);cd.setUint16(28,n.length,true);
+  const off=30+n.length+d.length,ed=h(0x06054b50,22);ed.setUint16(8,1,true);ed.setUint16(10,1,true);ed.setUint32(12,46+n.length,true);ed.setUint32(16,off,true);
+  return new Blob([lf,n,d,cd,n,ed]);
+}
+let DL=null;try{window.claude?.use?.('downloads').then(x=>{DL=x;},()=>{});}catch(e){}
+function bajar(nombre,txt,tipo){
+  const ok=n=>$('xmsg').textContent=`Listo: ${n} (${nf(txt.length/1e6,1)} MB).`;
+  if(DL){const dxf=/\.dxf$/i.test(nombre),fn=dxf?nombre.replace(/\.dxf$/i,'.zip'):nombre;
+    DL.save({filename:fn,data:dxf?zipUno(nombre,txt):txt}).then(()=>ok(fn+(dxf?', contiene el .dxf':'')),e=>{$('xmsg').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo guardar el archivo aquí; abra la página desde GitHub Pages.';});return;}
+  try{const u=URL.createObjectURL(new Blob([txt],{type:tipo}));const a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);ok(nombre);}
+  catch(e){$('xmsg').textContent='El navegador bloqueó la descarga.';}
+}
+$('bDxf').onclick=()=>{
+  busy(true);setTimeout(()=>{const eq=num('eq',5),[lo,hi]=zRange(T),lay=[];
+    const lv=(a,b)=>{const o=[];for(let v=Math.ceil(a/eq)*eq;v<=b;v+=eq)o.push(v);return o;};
+    const ter=[];for(const v of lv(lo,hi))for(const ln of contours(T,T.z,v)){ln.z=v;ter.push(ln);}
+    const zf=new Float64Array(T.z.length);for(let k=0;k<zf.length;k++)zf[k]=R.th[k]>0?T.z[k]+R.th[k]:NaN;
+    const dmp=[];for(const v of lv(R.Zc-R.Htot,R.Zc))for(const ln of contours(T,zf,v)){ln.z=v;dmp.push(ln);}
+    const thf=Float64Array.from(R.th,v=>v||0),pie=contours(T,thf,0.05).map(ln=>ln.map(p=>{const i=Math.min(T.nx-1,Math.max(0,Math.round((p[0]-T.x0)/T.cell))),j=Math.min(T.ny-1,Math.max(0,Math.round((p[1]-T.y0)/T.cell)));return[p[0],p[1],T.z[j*T.nx+i]||0];}));
+    const cr=crest().slice(0,4);cr.closed=true;cr.z=R.Zc;
+    const txt=dxfOut([{name:'TERRENO_CURVAS',color:8,lines:ter,elev:l=>l.z},{name:'BOTADERO_CURVAS',color:5,lines:dmp,elev:l=>l.z},{name:'BOTADERO_PIE',color:1,lines:pie,z3:true},{name:'BOTADERO_CORONA',color:6,lines:[cr],elev:l=>l.z}]);
+    busy(false);bajar('diseno_botadero.dxf',txt,'application/dxf');},20);
+};
+$('bCsv').onclick=()=>{const o=['x,y,z,z_final,espesor'];for(let j=0;j<T.ny;j++)for(let i=0;i<T.nx;i++){const k=j*T.nx+i,z=T.z[k];if(!isFinite(z))continue;const e=R.th[k];o.push(`${T.x0+i*T.cell},${T.y0+j*T.cell},${z.toFixed(2)},${(z+e).toFixed(2)},${e.toFixed(2)}`);}bajar('grilla_botadero.csv',o.join('\n'),'text/csv');};
+$('bTxt').onclick=()=>{const r=R,t=`Botadero sobre ${src}\nModo: ${{vol:'volumen → cota',alt:'altura fija',max:'volumen con H máx.'}[mode]}\nCentro E ${nf(G.cx,0)} N ${nf(G.cy,0)}; corona ${nf(G.ax,0)} × ${nf(G.ay,0)} m, rotación ${nf(G.rot,0)}°\nCota corona ${nf(r.Zc,1)} m\nVolumen ${nf(r.V,2)} Mm³ (requerido ${nf(r.Vreq,2)})\nHuella ${nf(r.A,1)} ha\nAltura pie–corona ${nf(r.Htot,1)} m, ${r.nlev} levantes (máx. ${nf(r.Hm,0)} m)\nPendiente de fundación media ${nf(r.smean,1)}°, máx. ${nf(r.smax,1)}°\n`+[...$('alerts').querySelectorAll('li')].map(l=>'- '+l.textContent).join('\n');
+  navigator.clipboard.writeText(t).then(()=>$('xmsg').textContent='Resumen copiado.',()=>$('xmsg').textContent='El navegador no permitió copiar.');};
+
+/* ---------- eventos ---------- */
+let tm;const deb=()=>{clearTimeout(tm);tm=setTimeout(recalc,250);};
+['ton','den','esp','h','b','alfa','hmax','halt','ax','ay','rot','cx','cy'].forEach(id=>$(id).addEventListener('input',deb));
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('halt').disabled=mode!=='alt';
+  $('mmsg').textContent={vol:'Ajusta la cota de corona para recibir el volumen requerido.',alt:'Usted fija la altura de pie a corona; se informa cuánto volumen cabe.',max:'Mantiene la altura en el máximo permitido y agranda o achica la corona hasta recibir el volumen.'}[mode];recalc();});
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;document.querySelectorAll('[data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));Plotly.purge('plot');$('plot')._bound=0;draw();});
+['col','byTh'].forEach(id=>$(id).addEventListener('input',()=>{document.documentElement.style.setProperty('--dump',$('col').value);draw();}));
+$('vex').addEventListener('input',()=>{$('vexl').textContent='×'+$('vex').value;if(view==='3d')draw();});
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(f)loadFile(f);});
+$('lays').addEventListener('change',()=>{busy(true);setTimeout(()=>{try{buildFromPolys(true);}catch(e){$('tmsg').textContent=e.message;}busy(false);},20);});
+$('cel').addEventListener('change',()=>{if(polys){busy(true);setTimeout(()=>{buildFromPolys(true);busy(false);},20);}});
+$('bEj').onclick=()=>{$('file').value='';ejemplo();};
+$('bSug').onclick=sugerir;
+$('mmsg').textContent='Ajusta la cota de corona para recibir el volumen requerido.';
+ejemplo();
+}
+</script>
+</body>
+</html>
