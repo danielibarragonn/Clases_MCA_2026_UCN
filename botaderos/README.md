@@ -5,7 +5,7 @@ Herramientas docentes para Minería a Cielo Abierto (caso «Rajo Atacama Norte»
 | Carpeta | Qué es |
 |---|---|
 | `web/index.html` | App web de un solo archivo: terreno plano (igual que la planilla del caso), topografía irregular por grilla CSV, FS de talud infinito y costo de transporte. Se abre con doble clic, sin internet (salvo la tipografía). |
-| `web/diseno3d.html` | **Diseñador 3D**: carga DXF de curvas de nivel o CSV en el navegador, diseña sobre el terreno real con tres modos (volumen → cota, altura fija, volumen con altura máxima → tamaño de corona), corona rectangular rotable, clic en la planta para mover, sugerencia de ubicación, curva altura–capacidad, capacidad por levante, color del botadero elegible y exportación a DXF/CSV. Funciona sin internet (plotly va en `web/lib/`). |
+| `web/diseno3d.html` | **Diseñador 3D**: carga DXF de curvas de nivel o CSV en el navegador, diseña sobre el terreno real con tres modos (volumen → cota, altura fija, volumen con altura máxima → tamaño de corona), corona rectangular rotable, clic en la planta para mover, sugerencia de ubicación, curva altura–capacidad, capacidad por levante, color por levante o por espesor, **rampa de acceso** en el levante elegido (dentro del levante, en corte, o adosada al talud, en relleno; ancho, pendiente, lado y sentido configurables, con su efecto en el volumen) y exportación a DXF/CSV (incluye el eje de la rampa). Funciona sin internet (plotly va en `web/lib/`). |
 | `python/` | `botadero3d`: lee topografía **DXF** (curvas de nivel, 3DFACE, puntos) o CSV, diseña el botadero con levantes y bermas, ajusta la cota de corona al volumen requerido y genera **vista 3D interactiva** y **DXF del diseño**. |
 
 ## Python: uso rápido

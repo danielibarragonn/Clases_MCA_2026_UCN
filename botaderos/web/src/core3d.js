@@ -140,3 +140,39 @@ function dxfOut(layers){
     o.push('0','SEQEND','8',L.name);}
   o.push('0','ENDSEC','0','EOF');return o.join('\n');
 }
+/* rampa en el levante k (1 = el de la corona). rp={k,W,g(%),lado:'S'|'N'|'E'|'O',sent:1|-1,pos,tipo:'dentro'|'adosada'}
+   Devuelve la caída modificada y la línea de eje (x,y,z). */
+function rampLocal(G,rp,x,y){
+  const c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD),dx=x-G.cx,dy=y-G.cy,u=dx*c+dy*s,v=-dx*s+dy*c;
+  let d,t;
+  if(rp.lado==='S'){d=-v-G.ay/2;t=u;}else if(rp.lado==='N'){d=v-G.ay/2;t=-u;}else if(rp.lado==='E'){d=u-G.ax/2;t=v;}else{d=-u-G.ax/2;t=-v;}
+  return[d,t*rp.sent];
+}
+function rampXY(G,rp,d,t){
+  t*=rp.sent;let u,v;
+  if(rp.lado==='S'){v=-(d+G.ay/2);u=t;}else if(rp.lado==='N'){v=d+G.ay/2;u=-t;}else if(rp.lado==='E'){u=d+G.ax/2;v=t;}else{u=-(d+G.ax/2);v=-t;}
+  const c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD);return[G.cx+u*c-v*s,G.cy+u*s+v*c];
+}
+function applyRamp(T,G,Zc,DR,rp){
+  const{nx,ny,cell,x0,y0}=T,ta=Math.tan(G.alfa*RAD),a=G.h/ta,per=a+G.b,gr=rp.g/100;
+  const d0=(rp.k-1)*per,Ztop=Zc-(rp.k-1)*G.h,L=G.h/gr,tEnd=rp.pos+L/2,tSta=tEnd-L,out=Float64Array.from(DR);
+  const zr=t=>Ztop-(tEnd-t)*gr;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const k=j*nx+i,[d,t]=rampLocal(G,rp,x0+i*cell,y0+j*cell),zd=Zc-DR[k];let z;
+    if(rp.tipo==='dentro'){
+      if(t>tEnd)continue;
+      if(t<tSta)z=Ztop-G.h+(tSta-t)*ta;
+      else z=zr(t);
+      z+=Math.max(0,(d0-rp.W)-d)*ta-Math.max(0,d-d0)*ta;
+      z=Math.max(z,Ztop-G.h);/* nunca bajo el pie del levante */
+      if(z<zd)out[k]=Zc-z;
+    }else{
+      if(d<d0-1)continue;
+      z=(t>tEnd?Ztop-(t-tEnd)*ta:zr(t))-Math.max(0,d-(d0+rp.W))*ta;
+      if(z>zd)out[k]=Zc-z;
+    }
+  }
+  const dc=rp.tipo==='dentro'?d0-rp.W/2:d0+rp.W/2,eje=[];
+  for(let q=0;q<=20;q++){const t=tSta+L*q/20,p=rampXY(G,rp,dc,t);eje.push([p[0],p[1],zr(t)]);}
+  return{DR:out,eje,L};
+}

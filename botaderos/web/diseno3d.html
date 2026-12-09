@@ -101,6 +101,14 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <div class="row" style="margin-top:8px"><button type="button" id="bSug">Sugerir ubicación</button></div>
 <div id="rank" class="rank"></div>
 
+<h3>Rampa</h3>
+<label class="lab" style="display:block;margin-bottom:7px"><input type="checkbox" id="rOn" checked>Incluir rampa de acceso</label>
+<div class="f"><label for="rTipo">Tipo</label><select id="rTipo"><option value="dentro">dentro del levante (corte)</option><option value="adosada">adosada al talud (relleno)</option></select></div>
+<div class="f2"><div><label class="lab" for="rK">Levante (1 = corona)</label><input type="number" id="rK" value="1" min="1" step="1"></div><div><label class="lab" for="rLado">Lado</label><select id="rLado"><option value="S">Sur</option><option value="E">Este</option><option value="N">Norte</option><option value="O">Oeste</option></select></div></div>
+<div class="f2" style="margin-top:7px"><div><label class="lab" for="rW">Ancho (m)</label><input type="number" id="rW" value="30" min="5" step="1"></div><div><label class="lab" for="rG">Pendiente (%)</label><input type="number" id="rG" value="10" min="2" max="20" step="0.5"></div></div>
+<div class="f2" style="margin-top:7px"><div><label class="lab" for="rPos">Posición (m del centro)</label><input type="number" id="rPos" value="0" step="25"></div><div><label class="lab" for="rSent">Sube en sentido</label><select id="rSent"><option value="1">antihorario</option><option value="-1">horario</option></select></div></div>
+<p class="msg">Lado y sentido se miden en los ejes de la corona (con rotación 0, Sur = lado sur).</p>
+
 <h3>Vista</h3>
 <div class="f"><label for="col">Color del botadero</label><input type="color" id="col" value="#2f6db5"></div>
 <div class="f"><label for="cm">Colorear botadero</label><select id="cm"><option value="uno">un color</option><option value="lev" selected>por levante</option><option value="esp">por espesor</option></select></div>
@@ -275,6 +283,42 @@ function dxfOut(layers){
     o.push('0','SEQEND','8',L.name);}
   o.push('0','ENDSEC','0','EOF');return o.join('\n');
 }
+/* rampa en el levante k (1 = el de la corona). rp={k,W,g(%),lado:'S'|'N'|'E'|'O',sent:1|-1,pos,tipo:'dentro'|'adosada'}
+   Devuelve la caída modificada y la línea de eje (x,y,z). */
+function rampLocal(G,rp,x,y){
+  const c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD),dx=x-G.cx,dy=y-G.cy,u=dx*c+dy*s,v=-dx*s+dy*c;
+  let d,t;
+  if(rp.lado==='S'){d=-v-G.ay/2;t=u;}else if(rp.lado==='N'){d=v-G.ay/2;t=-u;}else if(rp.lado==='E'){d=u-G.ax/2;t=v;}else{d=-u-G.ax/2;t=-v;}
+  return[d,t*rp.sent];
+}
+function rampXY(G,rp,d,t){
+  t*=rp.sent;let u,v;
+  if(rp.lado==='S'){v=-(d+G.ay/2);u=t;}else if(rp.lado==='N'){v=d+G.ay/2;u=-t;}else if(rp.lado==='E'){u=d+G.ax/2;v=t;}else{u=-(d+G.ax/2);v=-t;}
+  const c=Math.cos(G.rot*RAD),s=Math.sin(G.rot*RAD);return[G.cx+u*c-v*s,G.cy+u*s+v*c];
+}
+function applyRamp(T,G,Zc,DR,rp){
+  const{nx,ny,cell,x0,y0}=T,ta=Math.tan(G.alfa*RAD),a=G.h/ta,per=a+G.b,gr=rp.g/100;
+  const d0=(rp.k-1)*per,Ztop=Zc-(rp.k-1)*G.h,L=G.h/gr,tEnd=rp.pos+L/2,tSta=tEnd-L,out=Float64Array.from(DR);
+  const zr=t=>Ztop-(tEnd-t)*gr;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const k=j*nx+i,[d,t]=rampLocal(G,rp,x0+i*cell,y0+j*cell),zd=Zc-DR[k];let z;
+    if(rp.tipo==='dentro'){
+      if(t>tEnd)continue;
+      if(t<tSta)z=Ztop-G.h+(tSta-t)*ta;
+      else z=zr(t);
+      z+=Math.max(0,(d0-rp.W)-d)*ta-Math.max(0,d-d0)*ta;
+      z=Math.max(z,Ztop-G.h);/* nunca bajo el pie del levante */
+      if(z<zd)out[k]=Zc-z;
+    }else{
+      if(d<d0-1)continue;
+      z=(t>tEnd?Ztop-(t-tEnd)*ta:zr(t))-Math.max(0,d-(d0+rp.W))*ta;
+      if(z>zd)out[k]=Zc-z;
+    }
+  }
+  const dc=rp.tipo==='dentro'?d0-rp.W/2:d0+rp.W/2,eje=[];
+  for(let q=0;q<=20;q++){const t=tSta+L*q/20,p=rampXY(G,rp,dc,t);eje.push([p[0],p[1],zr(t)]);}
+  return{DR:out,eje,L};
+}
 
 {
 const $=id=>document.getElementById(id);
@@ -315,6 +359,7 @@ function loadFile(f){
   }catch(e){$('tmsg').textContent='No se pudo leer: '+e.message;$('tmsg').classList.add('err');}busy(false);},30);});
 }
 
+function ramp(){if(!$('rOn').checked)return null;return{k:Math.max(1,Math.round(num('rK',1))),W:num('rW',30),g:Math.max(1,num('rG',10)),lado:$('rLado').value,sent:+$('rSent').value,pos:num('rPos',0),tipo:$('rTipo').value};}
 function geom(){return{cx:num('cx',0),cy:num('cy',0),ax:num('ax',1471),ay:num('ay',1471),rot:num('rot',0),h:num('h',30),alfa:num('alfa',37),b:num('b',30)};}
 function vreq(){return num('ton',300)/num('den',2.6)*num('esp',1.3);}
 function recalc(){
@@ -324,7 +369,11 @@ function recalc(){
     if(mode==='max'){const q=solveScale(T,G,V,Hm);scale=q.s;capped=q.capped;G={...G,ax:G.ax*scale,ay:G.ay*scale};}
     DR=dropGrid(T,G);
     const Zc=mode==='vol'?solveZc(T,DR,V,'V'):solveZc(T,DR,mode==='alt'?num('halt',60):Hm,'H');
-    R=evaluate(T,SL,DR,Zc,G.h);R.scale=scale;R.capped=capped;R.Vreq=V;R.Hm=Hm;
+    let Z=Zc,DRf=DR,rr=null;const rp=ramp();
+    if(rp){rr=applyRamp(T,G,Z,DR,rp);
+      if(mode==='vol'){const dV=volAt(T,rr.DR,Z).V-volAt(T,DR,Z).V;Z=solveZc(T,DR,V-dV,'V');rr=applyRamp(T,G,Z,DR,rp);}
+      DRf=rr.DR;rr.dV=volAt(T,rr.DR,Z).V-volAt(T,DR,Z).V;}
+    R=evaluate(T,SL,DRf,Z,G.h);R.scale=scale;R.capped=capped;R.Vreq=V;R.Hm=Hm;R.ramp=rr;R.rp=rp;
     show();}catch(e){console.error(e);}busy(false);},20);
 }
 const fig=(v,u,lab,cls='')=>`<div class="fig1 ${cls}"><b>${v}<small style="font-size:.55em;font-weight:600"> ${u}</small></b><span>${lab}</span></div>`;
@@ -343,6 +392,9 @@ function show(){
     if(mode==='alt'&&Math.abs(dv)/r.Vreq>0.02)L.push(['w',`Con ${nf(num('halt',60),0)} m de altura el botadero recibe ${nf(r.V)} Mm³: ${dv>0?'sobran':'faltan'} ${nf(Math.abs(dv))} Mm³ respecto del requerido.`]);
     L.push([r.smax>=25||pc[2]+pc[3]>5?'e':r.smean>=10||r.smax>=15?'w':'',`Fundación: pendiente media ${nf(r.smean)}°, máxima ${nf(r.smax)}°.`+(r.smean>=10||r.smax>=15?' Sobre 10 a 15° la base favorece el deslizamiento: exige caracterización, drenaje basal y análisis de estabilidad (Hawley y Cunning, 2017).':'')]);
     if(r.edge)L.push(['e','El botadero llega al borde de los datos: el resultado necesita más topografía alrededor.']);
+    if(r.ramp){const rp=r.rp,ta=Math.tan(G.alfa*RAD),d0=(rp.k-1)*(G.h/ta+G.b),lado=(rp.lado==='S'||rp.lado==='N'?G.ax:G.ay)+2*d0;
+      const fuera=rp.k>r.nlev,nocabe=Math.abs(rp.pos)+r.ramp.L/2>lado/2;
+      L.push([fuera||nocabe?'e':'',`Rampa ${rp.tipo==='dentro'?'dentro del levante':'adosada'} ${rp.k}: ${nf(r.ramp.L,0)} m de largo al ${nf(rp.g,1)} %, ${nf(rp.W,0)} m de ancho, ${r.ramp.dV<0?'descuenta':'suma'} ${nf(Math.abs(r.ramp.dV),2)} Mm³`+(mode==='vol'?' (la cota se reajustó para mantener el volumen).':'.')+(fuera?` El botadero solo tiene ${r.nlev} levante${r.nlev>1?'s':''}: elija uno existente.`:'')+(nocabe?` No cabe en el lado de ${nf(lado,0)} m: reduzca la pendiente o mueva la posición.`:'')]);}
   }
   $('alerts').innerHTML=L.map(a=>`<li class="${a[0]}">${a[1]}</li>`).join('');
   const vmx=Math.max(...r.lev,1e-9);
@@ -366,7 +418,7 @@ function draw(){
   const cval=k=>th[k]>0.3?(byLev?Math.min(NL-1,Math.max(0,Math.floor((R.Zc-T.z[k]-th[k]+1e-6)/G.h))):th[k]):NaN;
   const cmin=byLev?-0.5:0,cmax=byLev?NL-0.5:Math.max(R.hmax,1);
   const cbar=byLev?{title:{text:'Levante'},tickvals:[...Array(NL).keys()],ticktext:[...Array(NL).keys()].map(q=>String(q+1)),len:.6}:{title:{text:'Espesor (m)'},len:.6};
-  const cfg={displaylogo:false,responsive:true,locale:'es'};
+  const cfg={displaylogo:false,responsive:true,locale:'es',modeBarButtonsToRemove:['toImage','sendDataToCloud']};
   const font={family:'Archivo, system-ui, sans-serif',size:14};
   if(view==='3d'){
     const zt=g(k=>T.z[k]),zb=g(k=>th[k]>0.3?T.z[k]+th[k]+0.5:NaN),sc=g(cval),cd=g(k=>th[k]>0.3?th[k]:NaN);
@@ -375,7 +427,8 @@ function draw(){
     Plotly.react('plot',[
       {type:'surface',x:xs,y:ys,z:zt,colorscale:tierra,showscale:false,name:'Terreno',hovertemplate:'E %{x:.0f}<br>N %{y:.0f}<br>Cota %{z:.1f} m<extra>Terreno</extra>',lighting:{ambient:.6,diffuse:.8,roughness:.9}},
       {type:'surface',x:xs,y:ys,z:zb,surfacecolor:sc,cmin,cmax,colorscale:dumpScale,showscale:byTh||byLev,colorbar:cbar,name:'Botadero',customdata:cd,hovertemplate:'Cota %{z:.1f} m<br>Espesor %{customdata:.1f} m<extra>Botadero</extra>',lighting:{ambient:.55,diffuse:.9,specular:.15,roughness:.7}},
-      {type:'scatter3d',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),z:cr.map(()=>R.Zc+1),line:{color:'#c0392b',width:5},name:'Corona',hoverinfo:'skip'}],
+      {type:'scatter3d',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),z:cr.map(()=>R.Zc+1),line:{color:'#c0392b',width:5},name:'Corona',hoverinfo:'skip'},
+      ...(R.ramp?[{type:'scatter3d',mode:'lines',x:R.ramp.eje.map(p=>p[0]),y:R.ramp.eje.map(p=>p[1]),z:R.ramp.eje.map(p=>p[2]+2),line:{color:'#ffd400',width:7},name:'Rampa',hovertemplate:'Rampa<br>cota %{z:.0f} m<extra></extra>'}]:[])],
       {uirevision:'k',margin:{l:0,r:0,t:0,b:0},font,showlegend:false,paper_bgcolor:'#fff',
        scene:{aspectmode:'manual',aspectratio:{x:rx/s,y:ry/s,z:Math.max((hi-lo)*ve/s,.04)},xaxis:{title:{text:'Este (m)'}},yaxis:{title:{text:'Norte (m)'}},zaxis:{title:{text:'Cota (m)'}},camera:{eye:{x:-1.3,y:-1.5,z:.9}}}},cfg);
     $('vcap').textContent='Arrastre para girar; rueda para acercar.';
@@ -387,7 +440,8 @@ function draw(){
       {type:'contour',x:xs,y:ys,z:zt,contours:{coloring:'none',start:Math.ceil(lo/step)*step,end:hi,size:step,showlabels:true,labelfont:{size:11,color:'#5b4630'}},line:{color:'rgba(90,60,30,.55)',width:1},showscale:false,hoverinfo:'skip'},
       {type:'heatmap',x:xs,y:ys,z:tz,zmin:cmin,zmax:cmax,colorscale:dumpScale,opacity:.85,showscale:byTh||byLev,colorbar:cbar,customdata:cd,hovertemplate:'Espesor %{customdata:.1f} m<extra>Botadero</extra>'},
       {type:'scatter',mode:'lines',x:cr.map(p=>p[0]),y:cr.map(p=>p[1]),line:{color:'#c0392b',width:2.5,dash:'dash'},hoverinfo:'skip'},
-      {type:'scatter',mode:'markers',x:[G.cx],y:[G.cy],marker:{size:12,color:'#fff',line:{color:'#000',width:2}},hoverinfo:'skip'}],
+      {type:'scatter',mode:'markers',x:[G.cx],y:[G.cy],marker:{size:12,color:'#fff',line:{color:'#000',width:2}},hoverinfo:'skip'},
+      ...(R.ramp?[{type:'scatter',mode:'lines+markers',x:R.ramp.eje.map(p=>p[0]),y:R.ramp.eje.map(p=>p[1]),line:{color:'#ffd400',width:4},marker:{size:R.ramp.eje.map((p,q)=>q===20?11:0),symbol:'triangle-up',color:'#ffd400'},customdata:R.ramp.eje.map(p=>p[2]),hovertemplate:'Rampa, cota %{customdata:.0f} m<extra></extra>'}]:[])],
       {uirevision:'k',margin:{l:60,r:10,t:10,b:40},font,showlegend:false,paper_bgcolor:'#fff',plot_bgcolor:'#2b2621',
        xaxis:{title:{text:'Este (m)'},constrain:'domain'},yaxis:{title:{text:'Norte (m)'},scaleanchor:'x'},dragmode:'pan'},cfg);
     $('vcap').textContent=`Clic para mover el centro. Curvas cada ${step} m.`;
@@ -452,7 +506,7 @@ $('bDxf').onclick=()=>{
     const dmp=[];for(const v of lv(R.Zc-R.Htot,R.Zc))for(const ln of contours(T,zf,v)){ln.z=v;dmp.push(ln);}
     const thf=Float64Array.from(R.th,v=>v||0),pie=contours(T,thf,0.05).map(ln=>ln.map(p=>{const i=Math.min(T.nx-1,Math.max(0,Math.round((p[0]-T.x0)/T.cell))),j=Math.min(T.ny-1,Math.max(0,Math.round((p[1]-T.y0)/T.cell)));return[p[0],p[1],T.z[j*T.nx+i]||0];}));
     const cr=crest().slice(0,4);cr.closed=true;cr.z=R.Zc;
-    const txt=dxfOut([{name:'TERRENO_CURVAS',color:8,lines:ter,elev:l=>l.z},{name:'BOTADERO_CURVAS',color:5,lines:dmp,elev:l=>l.z},{name:'BOTADERO_PIE',color:1,lines:pie,z3:true},{name:'BOTADERO_CORONA',color:6,lines:[cr],elev:l=>l.z}]);
+    const txt=dxfOut([{name:'TERRENO_CURVAS',color:8,lines:ter,elev:l=>l.z},{name:'BOTADERO_CURVAS',color:5,lines:dmp,elev:l=>l.z},{name:'BOTADERO_PIE',color:1,lines:pie,z3:true},{name:'BOTADERO_CORONA',color:6,lines:[cr],elev:l=>l.z},...(R.ramp?[{name:'RAMPA_EJE',color:2,lines:[R.ramp.eje],z3:true}]:[])]);
     busy(false);bajar('diseno_botadero.dxf',txt,'application/dxf');},20);
 };
 $('bCsv').onclick=()=>{const o=['x,y,z,z_final,espesor'];for(let j=0;j<T.ny;j++)for(let i=0;i<T.nx;i++){const k=j*T.nx+i,z=T.z[k];if(!isFinite(z))continue;const e=R.th[k];o.push(`${T.x0+i*T.cell},${T.y0+j*T.cell},${z.toFixed(2)},${(z+e).toFixed(2)},${e.toFixed(2)}`);}bajar('grilla_botadero.csv',o.join('\n'),'text/csv');};
@@ -461,7 +515,7 @@ $('bTxt').onclick=()=>{const r=R,t=`Botadero sobre ${src}\nModo: ${{vol:'volumen
 
 /* ---------- eventos ---------- */
 let tm;const deb=()=>{clearTimeout(tm);tm=setTimeout(recalc,250);};
-['ton','den','esp','h','b','alfa','hmax','halt','ax','ay','rot','cx','cy'].forEach(id=>$(id).addEventListener('input',deb));
+['ton','den','esp','h','b','alfa','hmax','halt','ax','ay','rot','cx','cy','rK','rW','rG','rPos'].forEach(id=>$(id).addEventListener('input',deb));
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('halt').disabled=mode!=='alt';
   $('mmsg').textContent={vol:'Ajusta la cota de corona para recibir el volumen requerido.',alt:'Usted fija la altura de pie a corona; se informa cuánto volumen cabe.',max:'Mantiene la altura en el máximo permitido y agranda o achica la corona hasta recibir el volumen.'}[mode];recalc();});
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;document.querySelectorAll('[data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));Plotly.purge('plot');$('plot')._bound=0;draw();});
@@ -472,6 +526,7 @@ $('lays').addEventListener('change',()=>{busy(true);setTimeout(()=>{try{buildFro
 $('cel').addEventListener('change',()=>{if(polys){busy(true);setTimeout(()=>{buildFromPolys(true);busy(false);},20);}});
 $('bEj').onclick=()=>{$('file').value='';ejemplo();};
 $('bSug').onclick=sugerir;
+['rOn','rTipo','rLado','rSent'].forEach(id=>$(id).addEventListener('change',recalc));
 $('mmsg').textContent='Ajusta la cota de corona para recibir el volumen requerido.';
 ejemplo();
 }
