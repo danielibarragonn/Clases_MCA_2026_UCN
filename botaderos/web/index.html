@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diseño de botaderos</title>
+<meta name="claude:search" content="Calculadora docente para diseñar un botadero de estéril de mina a cielo abierto. Se ingresan tonelaje, densidad, esponjamiento, ángulo de reposo, altura de levantes y bermas, y la página calcula volumen, retiro, ángulo global, lado de base y huella, con un corte del talud a escala. Incluye topografía irregular (grilla de cotas generada o cargada en CSV), volumen celda a celda, mapa de espesores, perfil, pendiente de fundación y un factor de seguridad simplificado.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE  trabajo docente: claro, técnico, legible proyectado en sala
+   IDEA   lámina de ingeniería geotécnica: corte a escala, planta con espesores, cuadro de cálculo como la planilla del caso
+   PICTURE corte del flanco del botadero a escala real (levantes, bermas, ángulos) y planta coloreada por espesor sobre el DEM
+   COLOUR blanco y basalto, banda ocre del desierto de Atacama, estéril gris pardo, rojo para alertas
+   TYPE   Archivo 800 + Archivo
+   LAYOUT laptop: datos a la izquierda, cifras y corte a la derecha; teléfono: título, figura, datos */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16130f);--ink:light-dark(#1d1915,#f2ece4);--mut:light-dark(#5f564c,#b7ab9c);--band:light-dark(#e3a05a,#4a2f16);--panel:light-dark(#f5f1ec,#221d18);--line:light-dark(#d8cfc4,#3d342b);--rock:light-dark(#8a7866,#9d8a75);--in:light-dark(#e6f0fa,#1b2a38);--inl:light-dark(#9cb8d6,#3d5a78);--red:light-dark(#b8322a,#ff7b6e);--amb:light-dark(#a8660b,#f0b35a);--ok:light-dark(#2d7a4b,#71d39a);--sky:light-dark(#eaf3f8,#1a2229)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1280px;margin:0 auto}
+header.band{background:var(--band);padding-bottom:18px}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;font-weight:800;text-wrap:balance}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.1;letter-spacing:-.01em;margin:0 0 6px;font-weight:800;text-wrap:balance}
+h3{font-size:17px;margin:0 0 8px;font-weight:800}
+.lead{margin:0;max-width:70ch}
+nav{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:14px}
+nav a{color:inherit;font-weight:600;text-decoration:none;border-bottom:2px solid currentColor;padding:6px 0}
+.grid{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:28px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 7.2em;gap:8px;align-items:center;margin:0 0 8px}
+.f label{font-size:15px;line-height:1.25}
+.f small{color:var(--mut);font-size:13px;display:block}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--in);border:1px solid var(--inl);border-radius:6px;padding:8px;width:100%}
+input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
+button{font:inherit;font-weight:600;font-size:15px;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button:hover{filter:brightness(1.15)}button:active{transform:translateY(1px)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px;margin-bottom:14px}
+.fig1{border-left:4px solid var(--rock);padding:2px 0 2px 12px}
+.fig1 b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fig1 span{font-size:14px;color:var(--mut)}
+.fig1.warn{border-color:var(--red)}.fig1.good{border-color:var(--ok)}
+.fig{position:relative;min-height:340px;background:var(--sky);border-radius:10px;border:1px solid var(--line)}
+.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:14px Archivo,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--sky);stroke-width:4px;stroke-linejoin:round}
+.cap{font-size:14px;color:var(--mut);margin:6px 0 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+th{font-size:14px;color:var(--mut);font-weight:600}
+tr.lvl td{background:var(--panel);font-weight:800;padding-top:12px}
+.fx{color:var(--mut);font-size:14px}
+.alt{background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.alerts{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+.alerts li{padding:10px 12px;border-radius:8px;border-left:5px solid var(--ok);background:var(--bg);font-size:15px}
+.alerts li.w{border-color:var(--amb)}.alerts li.e{border-color:var(--red)}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin-top:6px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.note{font-size:15px;border:1px dashed var(--red);border-radius:8px;padding:10px 12px;margin:10px 0 0}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
+textarea{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--red);font-weight:600}.mid{color:var(--amb);font-weight:600}
+footer{font-size:14px;color:var(--mut)}
+#plan{cursor:crosshair}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.grid>.out{order:-1}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:6px 4px}.fx{display:none}.fig{min-height:280px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Diseño de botaderos de estéril</h1>
+<p class="lead">Caso «Rajo Atacama Norte», Minería a Cielo Abierto. Cambie cualquier dato en las celdas azules y todo se recalcula al instante.</p>
+<nav><a href="#plano">Terreno plano</a><a href="#irregular">Topografía irregular</a><a href="#fs">Estabilidad (docente)</a><a href="#ubicacion">Ubicación y costo</a></nav>
+</div></header>
+
+<section class="band" id="plano"><div class="wrap grid">
+<form class="panel" id="fp" autocomplete="off">
+<h3>Datos del caso</h3>
+<div class="f"><label for="tasa">Movimiento de estéril<small>Mt/año</small></label><input type="number" id="tasa" value="30" step="1" min="0"></div>
+<div class="f"><label for="anos">Vida útil<small>años</small></label><input type="number" id="anos" value="10" step="1" min="1"></div>
+<div class="f"><label for="dens">Densidad in situ<small>t/m³</small></label><input type="number" id="dens" value="2.6" step="0.05" min="0.5"></div>
+<div class="f"><label for="esp">Factor de esponjamiento<small>en botadero, –</small></label><input type="number" id="esp" value="1.3" step="0.05" min="1"></div>
+<div class="f"><label for="alfa">Ángulo de reposo<small>°</small></label><input type="number" id="alfa" value="37" step="0.5" min="20" max="45"></div>
+<div class="f"><label for="h">Altura de levante<small>m</small></label><input type="number" id="h" value="30" step="5" min="5"></div>
+<div class="f"><label for="b">Ancho de berma<small>m</small></label><input type="number" id="b" value="30" step="5" min="0"></div>
+<div class="f"><label for="H">Altura máxima (geotecnia)<small>m</small></label><input type="number" id="H" value="60" step="5" min="5"></div>
+<div class="f"><label for="L">Lado de la base cuadrada L<small>m, pruebe valores</small></label><input type="number" id="L" value="1690" step="10" min="10"></div>
+<div class="row"><button type="button" id="bL">Calcular L exacto</button><button type="button" class="ghost" id="bR">Volver al caso</button></div>
+</form>
+<div class="out">
+<div class="figs" id="figs"></div>
+<div class="fig" style="min-height:360px"><svg id="sec" role="img" aria-label="Corte del flanco del botadero a escala"></svg></div>
+<p class="cap" id="seccap"></p>
+</div>
+</div>
+<div class="wrap" style="margin-top:24px">
+<h2>Paso a paso, como en la planilla</h2>
+<div class="scroll"><table><thead><tr><th>Cálculo</th><th class="fx">Fórmula</th><th style="text-align:right">Valor</th></tr></thead><tbody id="steps"></tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="irregular"><div class="wrap">
+<h2>Topografía irregular</h2>
+<p class="lead">Con terreno real el volumen es la diferencia, celda a celda, entre la superficie de diseño (corona plana, levantes y bermas) y la grilla de cotas. La altura del botadero deja de ser constante: crece donde el terreno baja.</p>
+<div class="grid" style="margin-top:18px">
+<div class="panel">
+<h3>Terreno</h3>
+<div class="f"><label for="tp">Tipo de terreno</label><select id="tp" style="grid-column:1/-1"><option value="c">Sitio C: pampa plana</option><option value="b" selected>Sitio B: quebrada</option><option value="l">Ladera uniforme</option><option value="o">Lomaje ondulado</option><option value="csv" disabled>Grilla cargada (CSV)</option></select></div>
+<div class="f" id="fsl"><label for="sl">Pendiente principal<small id="sll">laderas de la quebrada, °</small></label><input type="number" id="sl" value="6" step="1" min="0" max="35"></div>
+<div class="f" id="fdir"><label for="dir">Baja hacia el</label><select id="dir"><option value="e">Este</option><option value="s">Sur</option><option value="o">Oeste</option><option value="n">Norte</option></select></div>
+<details><summary>Cargar grilla de cotas (CSV)</summary>
+<p class="cap">Dos formatos: columnas <b>x, y, z</b> en grilla regular (con o sin encabezado), o una <b>matriz</b> de cotas (primera fila = norte) con el tamaño de celda indicado abajo. Acepta coma, punto y coma o tabulación.</p>
+<input type="file" id="file" accept=".csv,.txt,text/csv">
+<div class="f" style="margin-top:8px"><label for="cel">Celda para matriz<small>m</small></label><input type="number" id="cel" value="25" step="5" min="1"></div>
+<textarea id="paste" placeholder="…o pegue aquí el CSV"></textarea>
+<div class="row" style="margin-top:8px"><button type="button" id="bPaste">Usar texto pegado</button><button type="button" class="ghost" id="bCopy">Copiar terreno actual (x,y,z)</button></div>
+<p class="cap" id="csvmsg"></p>
+</details>
+<h3 style="margin-top:16px">Diseño</h3>
+<div class="f"><label for="lc">Lado de la corona<small>m (del caso plano: l)</small></label><input type="number" id="lc" value="1471" step="10" min="10"></div>
+<div class="f"><label for="zc">Cota de la corona<small>m s.n.m.</small></label><input type="number" id="zc" value="0" step="1"></div>
+<label class="row" style="font-size:15px;margin:4px 0 10px"><input type="checkbox" id="auto" checked style="width:22px;height:22px"> Ajustar la cota para el volumen requerido</label>
+<div class="row"><button type="button" id="bCase">Usar geometría del caso plano</button></div>
+<p class="cap">Haga clic en la planta para mover el centro del botadero. Levantes, bermas y ángulo vienen de los datos de arriba.</p>
+</div>
+<div class="out">
+<div class="figs" id="figs2"></div>
+<div class="row" style="justify-content:space-between;margin-bottom:8px">
+<div class="seg" role="group" aria-label="Capa de la planta"><button type="button" id="lyT" aria-pressed="true">Espesor de relleno</button><button type="button" id="lyS" aria-pressed="false">Pendiente del terreno</button></div>
+<div class="seg" role="group" aria-label="Dirección del perfil"><button type="button" id="pxE" aria-pressed="true">Perfil O–E</button><button type="button" id="pxN" aria-pressed="false">Perfil S–N</button></div>
+</div>
+<div class="fig" style="min-height:420px;background:#2b2621"><canvas id="plan" tabindex="0" aria-label="Planta del terreno con el botadero; clic para mover el centro"></canvas></div>
+<div class="legend" id="leg"></div>
+<div class="fig" style="min-height:260px;margin-top:12px"><svg id="prof" role="img" aria-label="Perfil del terreno y del botadero"></svg></div>
+<p class="cap" id="profcap"></p>
+<ul class="alerts" id="alerts"></ul>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="fs"><div class="wrap grid">
+<div class="panel">
+<h3>Factor de seguridad simplificado</h3>
+<div class="f"><label for="phi">Ángulo de fricción del estéril φ<small>°</small></label><input type="number" id="phi" value="38" step="0.5" min="20" max="50"></div>
+<div class="f"><label for="ru">Razón de presión de poros r<sub>u</sub><small>0 = seco</small></label><input type="number" id="ru" value="0" step="0.05" min="0" max="0.6"></div>
+<p class="cap">Talud infinito sin cohesión: FS = (1 − r<sub>u</sub>·sec²β)·tan φ / tan β</p>
+</div>
+<div>
+<h2>Estabilidad: solo para discutir en clase</h2>
+<div class="figs" id="figs3"></div>
+<p class="note"><b>Advertencia docente.</b> Este FS es un modelo de talud infinito para ilustrar por qué un talud a ángulo de reposo está en equilibrio límite (FS ≈ 1) y por qué las bermas dan margen global. No considera fundación, sismo, agua real ni superficies de falla profundas. Un diseño real exige equilibrio límite (Bishop, Spencer) o métodos numéricos con criterios de aceptabilidad según consecuencia y confianza en los datos (Hawley y Cunning, 2017). Los colores usan 1,3 solo como referencia de clase.</p>
+</div>
+</div></section>
+
+<section class="band alt" id="ubicacion"><div class="wrap">
+<h2>Ubicación: costo de transporte en la vida útil</h2>
+<div class="f" style="max-width:420px"><label for="ct">Costo de transporte<small>USD/t·km</small></label><input type="number" id="ct" value="0.15" step="0.01" min="0"></div>
+<div class="scroll"><table><thead><tr><th>Sitio</th><th style="text-align:right">Distancia (km)</th><th style="text-align:right">Costo (MUSD)</th><th>Condición</th></tr></thead><tbody id="sites"></tbody></table></div>
+<p class="cap">Costo = tonelaje total × distancia × costo unitario. Compare con la matriz de decisión del caso: el costo es solo uno de los criterios.</p>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p>Referencias: Hawley, M. y Cunning, J. (eds.) (2017). <i>Guidelines for Mine Waste Dump and Stockpile Design</i>. CSIRO Publishing. Clases de pendiente de fundación (&lt;10° plana, 10–25° moderada, 25–32° pronunciada, &gt;32° extrema) según BC Mine Waste Rock Pile Research Committee (1991), recogidas en esa guía. Geometría simplificada: base y corona cuadradas, capacidad por prismoide V = H/3·(A₁ + A₂ + √(A₁A₂)). Herramienta docente, no reemplaza un diseño de ingeniería.</p>
+</div></footer>
+
+<script>
+const D2R=Math.PI/180;
+function plan(p){
+  const T=p.tasa*p.anos, Vis=T/p.dens, Vs=Vis*p.esp, Amin=Vs*1e6/p.H/1e4;
+  const N=Math.max(1,Math.ceil(p.H/p.h-1e-9));
+  const hs=[];for(let i=0;i<N;i++)hs.push(i<N-1?p.h:p.H-(N-1)*p.h);
+  const ta=Math.tan(p.alfa*D2R);
+  const R=p.H/ta+(N-1)*p.b, glob=Math.atan(p.H/R)/D2R;
+  const Lopt=R+Math.sqrt(Math.max(0,Vs*1e6/p.H-R*R/3));
+  const L=p.L, l=L-2*R;
+  const Vp=l>0?p.H/3*(L*L+l*l+L*l)/1e6:NaN;
+  let B=L,Ve=0;
+  for(let i=0;i<N;i++){const t=B-2*hs[i]/ta;Ve+=hs[i]/3*(B*B+t*t+B*t);B=t-2*p.b;}
+  Ve=l>0?Ve/1e6:NaN;
+  return{T,Vis,Vs,Amin,N,hs,R,glob,Lopt,L,l,Vp,Ve,diff:Vp-Vs,huella:L*L/1e4};
+}
+function fsInf(phi,beta,ru){const b=beta*D2R;return(1-ru/Math.cos(b)**2)*Math.tan(phi*D2R)/Math.tan(b);}
+// cota de diseño a distancia horizontal d (m) fuera del borde de la corona
+function designZ(d,Zc,h,ta,b){
+  if(d<=0)return Zc;
+  const a=h/ta,per=a+b,k=Math.floor(d/per),r=d-k*per;
+  return Zc-k*h-(r<a?r*ta:h);
+}
+function slopeOf(t){
+  const{nx,ny,cell,z}=t,s=new Float32Array(nx*ny);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const k=j*nx+i;
+    const iL=Math.max(0,i-1),iR=Math.min(nx-1,i+1),jD=Math.max(0,j-1),jU=Math.min(ny-1,j+1);
+    const gx=(z[j*nx+iR]-z[j*nx+iL])/((iR-iL)*cell),gy=(z[jU*nx+i]-z[jD*nx+i])/((jU-jD)*cell);
+    s[k]=Math.atan(Math.hypot(gx,gy))/D2R;
+  }
+  return s;
+}
+function evalDump(t,sl,g,keep){
+  const{nx,ny,cell,x0,y0,z}=t,ta=Math.tan(g.alfa*D2R),half=g.lc/2,A=cell*cell;
+  const th=keep?new Float32Array(nx*ny):null;
+  let V=0,n=0,hmax=0,zmin=Infinity,edge=false,ss=0,smax=0;const cls=[0,0,0,0];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const k=j*nx+i,zt=z[k];if(!isFinite(zt))continue;
+    const d=Math.max(Math.abs(x0+i*cell-g.cx),Math.abs(y0+j*cell-g.cy))-half;
+    const e=designZ(d,g.Zc,g.h,ta,g.b)-zt;
+    if(e>0){V+=e*A;n++;if(e>hmax)hmax=e;if(zt<zmin)zmin=zt;
+      if(i==0||j==0||i==nx-1||j==ny-1)edge=true;
+      if(keep){th[k]=e;const s=sl[k];ss+=s;if(s>smax)smax=s;cls[s<10?0:s<25?1:s<32?2:3]++;}}
+  }
+  return{V:V/1e6,A:n*A/1e4,n,hmax,Htot:n?g.Zc-zmin:0,edge,th,smean:n?ss/n:0,smax,cls};
+}
+function autoZc(t,sl,g,target){
+  let lo=Infinity,hi=-Infinity;for(const v of t.z)if(isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v;}
+  hi=hi+2000;
+  for(let it=0;it<50;it++){const m=(lo+hi)/2;if(evalDump(t,sl,{...g,Zc:m}).V<target)lo=m;else hi=m;}
+  return(lo+hi)/2;
+}
+
+{
+const $=id=>document.getElementById(id);
+const nf=(x,d=1)=>isFinite(x)?x.toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CASE={tasa:30,anos:10,dens:2.6,esp:1.3,alfa:37,h:30,b:30,H:60,L:1690};
+const keys=Object.keys(CASE);
+let P,R;
+const read=()=>{P={};for(const k of keys){const v=parseFloat($(k).value);P[k]=isFinite(v)?v:CASE[k];}if(P.h>P.H)P.h=P.H;return P;};
+const fig=(v,u,lab,cls='')=>`<div class="fig1 ${cls}"><b>${v}<small style="font-size:.55em;font-weight:600"> ${u}</small></b><span>${lab}</span></div>`;
+
+/* ---------- terreno plano ---------- */
+function drawSec(){
+  const s=$('sec'),W=s.clientWidth,Hp=s.clientHeight;if(!W)return;
+  const ta=Math.tan(P.alfa*D2R),ext=Math.max(R.R*0.55,40),tot=R.R+ext;
+  const ml=W<520?16:40,mr=W<520?60:110,mt=40,mb=56;
+  const sc=Math.min((W-ml-mr)/tot,(Hp-mt-mb)/P.H),ox=ml+((W-ml-mr)-tot*sc)/2,oy=Hp-mb;
+  const X=x=>ox+x*sc,Y=z=>oy-z*sc;
+  let x=0,z=0;const pts=[[0,0]],lab=[];
+  R.hs.forEach((hh,i)=>{const a=hh/ta;lab.push({x0:x,z0:z,a,hh,i});x+=a;z+=hh;pts.push([x,z]);if(i<R.hs.length-1){pts.push([x+P.b,z]);lab[i].bx=x;x+=P.b;}});
+  pts.push([tot,P.H],[tot,0]);
+  const poly=pts.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ');
+  let g=`<defs><pattern id="hat" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="9" stroke="rgba(0,0,0,.12)" stroke-width="3"/></pattern></defs>`;
+  g+=`<rect x="0" y="${oy}" width="${W}" height="${mb}" fill="var(--band)" opacity=".55"/>`;
+  g+=`<polygon points="${poly}" fill="var(--rock)"/><polygon points="${poly}" fill="url(#hat)"/>`;
+  g+=`<polyline points="${pts.slice(0,-1).map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+  g+=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(R.R)}" y2="${Y(P.H)}" stroke="var(--red)" stroke-width="2" stroke-dasharray="7 5"/>`;
+  const arc=(cx,cy,r,deg,col)=>{const a=deg*D2R;return`<path d="M${cx+r},${cy} A${r},${r} 0 0 0 ${cx+r*Math.cos(a)},${cy-r*Math.sin(a)}" fill="none" stroke="${col}" stroke-width="2"/>`;};
+  const r0=Math.min(70,lab[0].a*sc*0.9);
+  g+=arc(X(0),Y(0),r0,R.glob,'var(--red)')+arc(X(0),Y(0),r0*0.62,P.alfa,'var(--ink)');
+  g+=`<text x="${X(R.R*.42)-10}" y="${Y(P.H*.42)-10}" text-anchor="end" style="fill:var(--red)">global ${nf(R.glob)}°</text>`;
+  g+=`<text x="${X(0)+r0+8}" y="${Y(0)-6}">reposo ${nf(P.alfa,1)}°</text>`;
+  lab.forEach(l=>{g+=`<text x="${X(l.x0+l.a/2)-8}" y="${Y(l.z0+l.hh/2)}" text-anchor="end">h = ${nf(l.hh,0)} m</text>`;
+    if(l.bx!=null&&P.b>0)g+=`<text x="${X(l.bx+P.b/2)}" y="${Y(l.z0+l.hh)-8}" text-anchor="middle">berma ${nf(P.b,0)} m</text>`;});
+  const xr=X(tot)+12;
+  g+=`<line x1="${xr}" y1="${Y(0)}" x2="${xr}" y2="${Y(P.H)}" stroke="var(--ink)"/><line x1="${xr-5}" y1="${Y(0)}" x2="${xr+5}" y2="${Y(0)}" stroke="var(--ink)"/><line x1="${xr-5}" y1="${Y(P.H)}" x2="${xr+5}" y2="${Y(P.H)}" stroke="var(--ink)"/>`;
+  g+=`<text x="${xr+8}" y="${Y(P.H/2)+5}">H = ${nf(P.H,0)} m</text>`;
+  const yb=oy+26;
+  g+=`<line x1="${X(0)}" y1="${yb}" x2="${X(R.R)}" y2="${yb}" stroke="var(--ink)"/><line x1="${X(0)}" y1="${yb-5}" x2="${X(0)}" y2="${yb+5}" stroke="var(--ink)"/><line x1="${X(R.R)}" y1="${yb-5}" x2="${X(R.R)}" y2="${yb+5}" stroke="var(--ink)"/>`;
+  g+=`<text x="${X(R.R/2)}" y="${yb+20}" text-anchor="middle">retiro ${nf(R.R)} m</text>`;
+  g+=`<text x="${X(0)}" y="${oy+18}" text-anchor="middle" style="font-weight:600">pie</text>`;
+  g+=`<text x="${X(R.R)+6}" y="${Y(P.H)-10}" style="font-weight:600">cresta</text>`;
+  g+=`<path d="M${X(tot)-8},${Y(P.H)-12} l8,6 l-8,6 l8,6" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
+  g+=`<text x="${X(tot)-4}" y="${mt-14}" text-anchor="end">corona continúa: l = ${nf(R.l,0)} m</text>`;
+  s.innerHTML=g;
+  $('seccap').textContent=`Flanco del botadero a escala real (sin exageración vertical). Línea roja: ángulo global entre pie y cresta. ${R.N} levante${R.N>1?'s':''}.`;
+}
+function calcPlan(){
+  read();R=plan(P);
+  const ok=R.l>0,d=R.diff,pc=Math.abs(d)/R.Vs*100;
+  $('figs').innerHTML=fig(nf(R.Vs),'Mm³','volumen suelto a disponer')+fig(nf(R.Lopt,0),'m','lado L necesario')+fig(nf(R.huella),'ha','huella con L = '+nf(P.L,0)+' m')+fig(ok?(d>=0?'+':'')+nf(d,2):'—','Mm³','capacidad − requerido',ok&&pc<1?'good':'warn');
+  const t=(lv)=>`<tr class="lvl"><td colspan="3">${lv}</td></tr>`;
+  const r=(a,f,v,u)=>`<tr><td>${a}</td><td class="fx">${f}</td><td class="n">${v} ${u}</td></tr>`;
+  $('steps').innerHTML=t('Nivel 1: capacidad requerida')+
+   r('Tonelaje total a disponer',`${nf(P.tasa,0)} × ${nf(P.anos,0)}`,nf(R.T,0),'Mt')+
+   r('Volumen in situ',`${nf(R.T,0)} / ${nf(P.dens,2)}`,nf(R.Vis,2),'Mm³')+
+   r('Volumen suelto (el esponjamiento lo aumenta)',`${nf(R.Vis,2)} × ${nf(P.esp,2)}`,nf(R.Vs,2),'Mm³')+
+   r('Superficie mínima como bloque vertical de altura máxima',`${nf(R.Vs,2)}·10⁶ / ${nf(P.H,0)} / 10⁴`,nf(R.Amin,1),'ha')+
+   t('Nivel 2: configuración en levantes')+
+   r('N° de levantes',`${nf(P.H,0)} / ${nf(P.h,0)}`,nf(R.N,0),'')+
+   r('Retiro horizontal total (pie a cresta)',`H / tan ${nf(P.alfa,1)}° + (N − 1)·b`,nf(R.R,1),'m')+
+   r('Ángulo global del botadero',`atan(H / retiro)`,nf(R.glob,1),'°')+
+   r('Lado de la base cuadrada L',`dato de prueba`,nf(P.L,0),'m')+
+   r('Lado de la corona l',`L − 2·retiro`,nf(R.l,1),'m')+
+   r('Capacidad del prismoide',`H/3·(L² + l² + L·l)`,nf(R.Vp,2),'Mm³')+
+   r('Diferencia capacidad − requerido',`debe quedar cerca de 0`,nf(R.diff,2),'Mm³')+
+   r('Huella del botadero',`L² / 10⁴`,nf(R.huella,1),'ha')+
+   r('L exacto para el volumen requerido',`retiro + √(V/H − retiro²/3)`,nf(R.Lopt,1),'m')+
+   r('Capacidad sumando levante por levante (con bermas)',`Σ troncos de pirámide`,nf(R.Ve,2),'Mm³');
+  drawSec();calcFS();calcSites();
+}
+
+/* ---------- topografía irregular ---------- */
+const N0=161,C0=25;
+let T=null,SL=null,cx=2000,cy=2000,EV=null,layer='t',pax='e',csvT=null;
+function genTer(){
+  const tp=$('tp').value;
+  if(tp==='csv'&&csvT){T=csvT;return;}
+  const s=Math.tan((parseFloat($('sl').value)||0)*D2R),dir=$('dir').value,z=new Float64Array(N0*N0),m=(N0-1)*C0/2;
+  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+  const hills=[];for(let k=0;k<7;k++)hills.push([rnd()*4000,rnd()*4000,250+rnd()*450,(rnd()-.4)*60]);
+  for(let j=0;j<N0;j++)for(let i=0;i<N0;i++){
+    const x=i*C0,y=j*C0;let v=1500;
+    if(tp==='b')v=1480+(y-m)*Math.tan(2.5*D2R)+Math.max(0,Math.abs(x-m-0.15*(y-m))-60)*s;
+    else if(tp==='l'){const u={e:-(x-m),o:x-m,n:-(y-m),s:y-m}[dir];v=1500+u*s;}
+    else if(tp==='o'){v=1500-(x-m)*s;for(const h of hills)v+=h[3]*Math.exp(-((x-h[0])**2+(y-h[1])**2)/(2*h[2]**2));}
+    z[j*N0+i]=v;}
+  T={nx:N0,ny:N0,cell:C0,x0:0,y0:0,z};
+}
+function geo(){return{cx,cy,lc:parseFloat($('lc').value)||R.l,Zc:parseFloat($('zc').value)||0,h:P.h,alfa:P.alfa,b:P.b};}
+function zAt(x,y){const i=Math.round((x-T.x0)/T.cell),j=Math.round((y-T.y0)/T.cell);return T.z[Math.min(T.ny-1,Math.max(0,j))*T.nx+Math.min(T.nx-1,Math.max(0,i))];}
+function newTer(){genTer();SL=slopeOf(T);const W=(T.nx-1)*T.cell,Hh=(T.ny-1)*T.cell;if(cx<T.x0||cx>T.x0+W||cy<T.y0||cy>T.y0+Hh){cx=T.x0+W/2;cy=T.y0+Hh/2;}calcIrr();}
+function calcIrr(){
+  if(!T)return;
+  let g=geo();
+  if($('auto').checked){g.Zc=autoZc(T,SL,g,R.Vs);$('zc').value=g.Zc.toFixed(1);}
+  else if(!(g.Zc>0)){g.Zc=zAt(cx,cy)+P.H;$('zc').value=g.Zc.toFixed(1);}
+  EV=evalDump(T,SL,g,true);EV.g=g;
+  const dV=EV.V-R.Vs,over=EV.Htot>P.H+0.5;
+  const sm=EV.smean,cl=sm<10?'good':'warn';
+  $('figs2').innerHTML=fig(nf(EV.V),'Mm³',$('auto').checked?'volumen (ajustado al requerido)':`volumen, ${dV>=0?'+':''}${nf(dV,1)} vs requerido`)+
+   fig(nf(EV.A),'ha',`huella (plano: ${nf(R.huella)} ha)`)+
+   fig(nf(EV.Htot,0),'m','altura pie a corona',over?'warn':'good')+
+   fig(nf(sm),'°','pendiente media de fundación',cl);
+  const L=[];const n=EV.n||1,pc=EV.cls.map(c=>c/n*100);
+  if(!EV.n)L.push(['e','La corona queda bajo el terreno: suba la cota o mueva el centro.']);
+  else{
+  L.push([over?'e':'',`Altura máxima del relleno ${nf(EV.hmax,0)} m; desde el pie más bajo hasta la corona hay ${nf(EV.Htot,0)} m (${Math.ceil(EV.Htot/P.h-1e-6)} levantes) frente a ${nf(P.H,0)} m permitidos por geotecnia.`+(over?' Excede el límite: reduzca el volumen en este sitio, agrande la corona o busque otro emplazamiento.':'')]);
+  L.push([EV.smax>=25||pc[1]+pc[2]+pc[3]>20?'e':sm>=10||pc[1]>0?'w':'',`Pendiente de fundación bajo la huella: media ${nf(sm)}°, máxima ${nf(EV.smax)}°. Área por clase: plana <10° ${nf(pc[0],0)} %, moderada 10–25° ${nf(pc[1],0)} %, pronunciada 25–32° ${nf(pc[2],0)} %, extrema >32° ${nf(pc[3],0)} %.`+(sm>=10||EV.smax>=15?' Sobre 10 a 15° la fundación favorece el deslizamiento por la base: exige caracterización, drenaje basal y análisis de estabilidad (Hawley y Cunning, 2017).':'')]);
+  if(EV.edge)L.push(['e','El botadero llega al borde de la grilla: el volumen real necesita más terreno del que se cargó.']);
+  if(!$('auto').checked&&Math.abs(dV)/R.Vs>0.02)L.push(['w',`La capacidad difiere ${nf(dV,1)} Mm³ del requerido. Active el ajuste automático o cambie la cota.`]);
+  }
+  $('alerts').innerHTML=L.map(a=>`<li class="${a[0]}">${a[1]}</li>`).join('');
+  drawPlan();drawProf();
+}
+function drawPlan(){
+  const c=$('plan'),W=c.clientWidth,Hh=c.clientHeight;if(!W||!EV)return;
+  const dpr=window.devicePixelRatio||1;c.width=W*dpr;c.height=Hh*dpr;const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+  const{nx,ny,z}=T,off=document.createElement('canvas');off.width=nx;off.height=ny;const o=off.getContext('2d'),im=o.createImageData(nx,ny);
+  let zmn=Infinity,zmx=-Infinity;for(const v of z)if(isFinite(v)){zmn=Math.min(zmn,v);zmx=Math.max(zmx,v);}
+  const ci=[5,10,20,25,50,100,200].find(s=>(zmx-zmn)/s<25)||500;
+  let tmax=EV.hmax||1;
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const k=j*nx+i,p=((ny-1-j)*nx+i)*4,v=z[k];
+    if(!isFinite(v)){im.data[p+3]=0;continue;}
+    const zl=z[j*nx+Math.max(0,i-1)],zu=z[Math.min(ny-1,j+1)*nx+i];
+    let sh=0.75+((isFinite(zl)?v-zl:0)-(isFinite(zu)?v-zu:0))/T.cell*1.6;sh=Math.max(.6,Math.min(1.15,sh));
+    const e=(v-zmn)/((zmx-zmn)||1);
+    let r=(214-40*e)*sh,g=(176-38*e)*sh,b=(128-30*e)*sh;
+    const iso=Math.floor(v/ci)!==Math.floor((isFinite(zl)?zl:v)/ci)||Math.floor(v/ci)!==Math.floor((isFinite(zu)?zu:v)/ci);
+    if(iso){r*=.7;g*=.7;b*=.7;}
+    if(layer==='t'){const t=EV.th[k];if(t>0){const q=Math.min(1,t/tmax);r=230-110*q;g=222-150*q;b=210-170*q;if(t%P.h<P.h*0.06){r*=.8;g*=.8;b*=.8;}}}
+    else{const s=SL[k],col=s<10?[60,150,90]:s<25?[230,190,60]:s<32?[230,120,40]:[190,40,40];const a=EV.th[k]>0?.85:.35;r=r*(1-a)+col[0]*a;g=g*(1-a)+col[1]*a;b=b*(1-a)+col[2]*a;}
+    im.data[p]=r;im.data[p+1]=g;im.data[p+2]=b;im.data[p+3]=255;}
+  o.putImageData(im,0,0);
+  const sc=Math.min(W/nx,Hh/ny),dw=nx*sc,dh=ny*sc,ox=(W-dw)/2,oy=(Hh-dh)/2;
+  x.fillStyle='#2b2621';x.fillRect(0,0,W,Hh);x.imageSmoothingEnabled=true;x.drawImage(off,ox,oy,dw,dh);
+  const PX=X=>ox+((X-T.x0)/T.cell+.5)*sc,PY=Y=>oy+(ny-1-(Y-T.y0)/T.cell+.5)*sc,m=sc/T.cell;
+  c._map={ox,oy,sc,ny};
+  const hl=EV.g.lc/2;x.strokeStyle='#fff';x.lineWidth=2;x.setLineDash([6,4]);x.strokeRect(PX(cx-hl),PY(cy+hl),2*hl*m,2*hl*m);x.setLineDash([]);
+  x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=1.5;x.beginPath();
+  if(pax==='e'){x.moveTo(ox,PY(cy));x.lineTo(ox+dw,PY(cy));}else{x.moveTo(PX(cx),oy);x.lineTo(PX(cx),oy+dh);}x.stroke();
+  x.fillStyle='#fff';x.beginPath();x.arc(PX(cx),PY(cy),6,0,7);x.fill();x.strokeStyle='#000';x.stroke();
+  const sb=[250,500,1000,2000].find(v=>v*m>70)||2000;x.fillStyle='#fff';x.font='600 13px Archivo,system-ui';
+  x.fillRect(ox+12,oy+dh-20,sb*m,4);x.fillText(sb+' m',ox+12,oy+dh-26);
+  x.fillText('N ↑',ox+dw-34,oy+20);
+  const leg=layer==='t'?`<span><i class="sw" style="background:rgb(230,222,210)"></i>relleno delgado</span><span><i class="sw" style="background:rgb(120,72,40)"></i>${nf(tmax,0)} m de relleno</span><span>curvas de nivel cada ${ci} m</span><span>línea discontinua: corona</span>`:
+   `<span><i class="sw" style="background:rgb(60,150,90)"></i>&lt;10°</span><span><i class="sw" style="background:rgb(230,190,60)"></i>10–25°</span><span><i class="sw" style="background:rgb(230,120,40)"></i>25–32°</span><span><i class="sw" style="background:rgb(190,40,40)"></i>&gt;32°</span><span>tono fuerte = bajo la huella</span>`;
+  $('leg').innerHTML=leg;
+}
+function drawProf(){
+  const s=$('prof'),W=s.clientWidth,Hh=s.clientHeight;if(!W||!EV)return;
+  const{nx,ny,cell,z}=T,pts=[];
+  if(pax==='e'){const j=Math.round((cy-T.y0)/cell);for(let i=0;i<nx;i++)pts.push([T.x0+i*cell,z[j*nx+i],EV.th[j*nx+i]]);}
+  else{const i=Math.round((cx-T.x0)/cell);for(let j=0;j<ny;j++)pts.push([T.y0+j*cell,z[j*nx+i],EV.th[j*nx+i]]);}
+  let f=pts.filter(p=>isFinite(p[1]));if(!f.length){s.innerHTML='';return;}
+  const iw=f.map((p,i)=>p[2]>0?i:-1).filter(i=>i>=0);
+  if(iw.length){const a=iw[0],z2=iw[iw.length-1],pd=Math.max(12,Math.round((z2-a)*.35));f=f.slice(Math.max(0,a-pd),z2+pd+1);}
+  let zmn=Math.min(...f.map(p=>p[1])),zmx=Math.max(EV.g.Zc,...f.map(p=>p[1]+p[2]));const pad=(zmx-zmn)*.12+5;zmn-=pad;zmx+=pad;
+  const ml=W<520?44:64,mr=14,mt=16,mb=34,x0=f[0][0],x1=f[f.length-1][0];
+  const X=v=>ml+(v-x0)/(x1-x0)*(W-ml-mr),Y=v=>mt+(zmx-v)/(zmx-zmn)*(Hh-mt-mb);
+  const ve=((Hh-mt-mb)/(zmx-zmn))/((W-ml-mr)/(x1-x0));
+  const ter=f.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ');
+  let g=`<polygon points="${X(x0)},${Y(zmn)} ${ter} ${X(x1)},${Y(zmn)}" fill="var(--band)" opacity=".7"/>`;
+  let seg=[];const segs=[];f.forEach(p=>{if(p[2]>0)seg.push(p);else if(seg.length){segs.push(seg);seg=[];}});if(seg.length)segs.push(seg);
+  segs.forEach(sg=>{const top=sg.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]+p[2]).toFixed(1)),bot=sg.slice().reverse().map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1));
+    g+=`<polygon points="${top.join(' ')} ${bot.join(' ')}" fill="var(--rock)" stroke="var(--ink)" stroke-width="1.5"/>`;});
+  g+=`<polyline points="${ter}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
+  g+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(EV.g.Zc)}" y2="${Y(EV.g.Zc)}" stroke="var(--red)" stroke-dasharray="5 5"/><text x="${ml+6}" y="${Y(EV.g.Zc)-6}" style="fill:var(--red)">corona ${nf(EV.g.Zc,0)} m</text>`;
+  const st=[5,10,20,25,50,100,200].find(v=>(zmx-zmn)/v<=6)||500;
+  for(let v=Math.ceil(zmn/st)*st;v<=zmx;v+=st)g+=`<text x="${ml-6}" y="${Y(v)+5}" text-anchor="end">${v}</text><line x1="${ml}" x2="${ml+5}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ink)"/>`;
+  const sx=(x1-x0)>3000?1000:500;for(let v=Math.ceil(x0/sx)*sx;v<=x1;v+=sx)g+=`<text x="${X(v)}" y="${Hh-10}" text-anchor="middle">${v} m</text>`;
+  s.innerHTML=g;
+  $('profcap').textContent=`Perfil ${pax==='e'?'oeste–este':'sur–norte'} por el centro del botadero. Exageración vertical ×${nf(ve,1)}; cotas en m s.n.m.`;
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(txt){
+  const lines=txt.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#'));
+  const split=l=>(l.includes(';')?l.split(';').map(v=>v.replace(',','.')):l.includes('\t')?l.split('\t').map(v=>v.replace(',','.')):l.split(/[,\s]+/)).map(v=>v.trim()).filter(v=>v!=='');
+  let rows=lines.map(split);if(rows.length&&rows[0].some(v=>isNaN(parseFloat(v))))rows.shift();
+  rows=rows.map(r=>r.map(Number));if(rows.length<3)throw new Error('Muy pocas filas.');
+  if(rows.every(r=>r.length===3)&&rows.length>9){
+    const xs=[...new Set(rows.map(r=>r[0]))].sort((a,b)=>a-b),ys=[...new Set(rows.map(r=>r[1]))].sort((a,b)=>a-b);
+    const cell=xs[1]-xs[0],nx=xs.length,ny=ys.length;
+    if(!(cell>0)||Math.abs((ys[1]-ys[0])-cell)>1e-6*cell)throw new Error('La grilla x,y,z debe ser regular y con la misma celda en x e y.');
+    if(nx*ny>400000)throw new Error('Grilla demasiado grande (máx. 400.000 celdas).');
+    const z=new Float64Array(nx*ny).fill(NaN);
+    for(const r of rows){const i=Math.round((r[0]-xs[0])/cell),j=Math.round((r[1]-ys[0])/cell);if(i>=0&&i<nx&&j>=0&&j<ny)z[j*nx+i]=r[2];}
+    return{nx,ny,cell,x0:xs[0],y0:ys[0],z};}
+  const nx=Math.max(...rows.map(r=>r.length)),ny=rows.length,cell=parseFloat($('cel').value)||25,z=new Float64Array(nx*ny).fill(NaN);
+  if(nx<3)throw new Error('La matriz necesita al menos 3 columnas.');
+  rows.forEach((r,ri)=>r.forEach((v,i)=>{z[(ny-1-ri)*nx+i]=v;}));
+  return{nx,ny,cell,x0:0,y0:0,z};
+}
+function loadCSV(txt){
+  try{csvT=parseCSV(txt);$('tp').querySelector('[value=csv]').disabled=false;$('tp').value='csv';
+    const W=(csvT.nx-1)*csvT.cell,Hh=(csvT.ny-1)*csvT.cell;cx=csvT.x0+W/2;cy=csvT.y0+Hh/2;
+    $('csvmsg').textContent=`Grilla cargada: ${csvT.nx} × ${csvT.ny} celdas de ${nf(csvT.cell,1)} m (${nf(W/1000,2)} × ${nf(Hh/1000,2)} km).`;syncTer();newTer();}
+  catch(e){$('csvmsg').textContent='No se pudo leer el CSV: '+e.message;}
+}
+function syncTer(){const tp=$('tp').value;$('fsl').hidden=tp==='c'||tp==='csv';$('fdir').hidden=tp!=='l';$('sll').textContent=tp==='b'?'laderas de la quebrada, °':tp==='l'?'de la ladera, °':'pendiente regional, °';}
+
+/* ---------- FS y sitios ---------- */
+function calcFS(){
+  const phi=parseFloat($('phi').value)||38,ru=parseFloat($('ru').value)||0;
+  const a=fsInf(phi,P.alfa,ru),b=fsInf(phi,R.glob,ru),cl=v=>v<1?'warn':v<1.3?'':'good';
+  $('figs3').innerHTML=fig(nf(a,2),'','FS de cada cara de levante ('+nf(P.alfa,1)+'°)',cl(a))+fig(nf(b,2),'','FS del talud global ('+nf(R.glob,1)+'°)',cl(b));
+}
+const SITES=[['A',0.8,'Plano, sobre recursos inferidos que una expansión futura del rajo podría extraer'],['B',1.5,'Quebrada con escorrentía estacional, fundación aluvial; requiere drenaje basal'],['C',3.5,'Pampa plana, fundación en roca, sin cursos de agua ni mineralización']];
+function calcSites(){
+  const ct=parseFloat($('ct').value)||0;
+  $('sites').innerHTML=SITES.map((s,i)=>`<tr><td><b>${s[0]}</b></td><td class="n"><input type="number" data-i="${i}" value="${s[1]}" step="0.1" min="0" style="max-width:6em" aria-label="Distancia sitio ${s[0]}"></td><td class="n">${nf(R.T*s[1]*ct,1)}</td><td>${esc(s[2])}</td></tr>`).join('');
+}
+$('sites').addEventListener('change',e=>{const i=e.target.dataset.i;if(i!=null){SITES[i][1]=parseFloat(e.target.value)||0;calcSites();}});
+
+/* ---------- eventos ---------- */
+let tm;const deb=f=>{clearTimeout(tm);tm=setTimeout(f,120);};
+$('fp').addEventListener('input',()=>{calcPlan();deb(calcIrr);});
+$('fp').addEventListener('submit',e=>e.preventDefault());
+$('bL').onclick=()=>{$('L').value=Math.round(R.Lopt);calcPlan();calcIrr();};
+$('bR').onclick=()=>{for(const k of keys)$(k).value=CASE[k];calcPlan();$('lc').value=Math.round(R.l);calcIrr();};
+$('bCase').onclick=()=>{$('lc').value=Math.round(R.l);$('auto').checked=false;$('zc').value=(zAt(cx,cy)+P.H).toFixed(1);calcIrr();};
+['tp','sl','dir'].forEach(id=>$(id).addEventListener('change',()=>{syncTer();newTer();}));
+$('lc').addEventListener('change',calcIrr);$('auto').addEventListener('change',calcIrr);
+$('zc').addEventListener('change',()=>{$('auto').checked=false;calcIrr();});
+['phi','ru'].forEach(id=>$(id).addEventListener('input',calcFS));$('ct').addEventListener('input',calcSites);
+const seg=(a,b,fn)=>{$(a).onclick=()=>{$(a).setAttribute('aria-pressed','true');$(b).setAttribute('aria-pressed','false');fn();};};
+seg('lyT','lyS',()=>{layer='t';drawPlan();});seg('lyS','lyT',()=>{layer='s';drawPlan();});
+seg('pxE','pxN',()=>{pax='e';drawPlan();drawProf();});seg('pxN','pxE',()=>{pax='n';drawPlan();drawProf();});
+$('plan').addEventListener('click',e=>{const m=$('plan')._map;if(!m)return;const r=$('plan').getBoundingClientRect();
+  const i=(e.clientX-r.left-m.ox)/m.sc-.5,j=m.ny-1-((e.clientY-r.top-m.oy)/m.sc-.5);
+  if(i<0||j<0||i>T.nx-1||j>T.ny-1)return;cx=T.x0+i*T.cell;cy=T.y0+j*T.cell;calcIrr();});
+$('plan').addEventListener('keydown',e=>{const d=T.cell*4,k={ArrowLeft:[-d,0],ArrowRight:[d,0],ArrowUp:[0,d],ArrowDown:[0,-d]}[e.key];if(k){e.preventDefault();cx+=k[0];cy+=k[1];calcIrr();}});
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(f)f.text().then(loadCSV);});
+$('bPaste').onclick=()=>{if($('paste').value.trim())loadCSV($('paste').value);};
+$('bCopy').onclick=()=>{let s='x,y,z\n';for(let j=0;j<T.ny;j++)for(let i=0;i<T.nx;i++)s+=`${T.x0+i*T.cell},${T.y0+j*T.cell},${T.z[j*T.nx+i].toFixed(2)}\n`;
+  navigator.clipboard.writeText(s).then(()=>$('csvmsg').textContent=`Copiado: ${T.nx*T.ny} filas x,y,z. Péguelo en Excel o en un .csv para editarlo.`,()=>$('csvmsg').textContent='El navegador no permitió copiar.');};
+const roS=new ResizeObserver(()=>drawSec());roS.observe($('sec'));
+const roP=new ResizeObserver(()=>{drawPlan();drawProf();});roP.observe($('plan'));roP.observe($('prof'));
+
+calcPlan();$('lc').value=Math.round(R.l);syncTer();newTer();
+}
+</script>
+</body>
+</html>

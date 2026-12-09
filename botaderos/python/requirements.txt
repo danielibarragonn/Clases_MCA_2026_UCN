@@ -1,0 +1,5 @@
+numpy>=1.24
+scipy>=1.10
+ezdxf>=1.1
+plotly>=5.18
+contourpy>=1.2

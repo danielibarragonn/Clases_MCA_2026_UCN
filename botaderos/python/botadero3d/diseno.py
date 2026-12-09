@@ -1,0 +1,149 @@
+"""Diseño del botadero sobre una grilla de terreno: corona plana, levantes y bermas."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt
+
+from .terreno import Grilla
+
+
+@dataclass
+class Parametros:
+    altura_levante: float = 30.0      # m
+    ancho_berma: float = 30.0         # m
+    angulo_reposo: float = 37.0       # °
+    altura_maxima: float = 60.0       # m, límite geotécnico
+    volumen_requerido: float | None = None  # Mm³ (suelto)
+
+    @staticmethod
+    def volumen_desde_tonelaje(tonelaje_mt: float, densidad: float, esponjamiento: float) -> float:
+        """Volumen suelto (Mm³) = tonelaje / densidad in situ × esponjamiento."""
+        return tonelaje_mt / densidad * esponjamiento
+
+
+@dataclass
+class Resultado:
+    cota_corona: float
+    volumen: float            # Mm³
+    huella: float             # ha
+    espesor: np.ndarray       # m, (ny, nx)
+    z_final: np.ndarray       # superficie final = máx(terreno, diseño)
+    altura_max_relleno: float
+    altura_pie_corona: float
+    n_levantes: int
+    pend_media: float
+    pend_max: float
+    clases_pend: dict = field(default_factory=dict)  # % de la huella por clase
+    toca_borde: bool = False
+    alertas: list[str] = field(default_factory=list)
+
+
+def mascara_poligono(g: Grilla, poligono: np.ndarray) -> np.ndarray:
+    """Celdas cuyo centro cae dentro del polígono (x, y)."""
+    X, Y = g.coords()
+    px, py = poligono[:, 0], poligono[:, 1]
+    dentro = np.zeros(X.shape, bool)
+    j = len(px) - 1
+    for i in range(len(px)):  # regla par-impar (ray casting), vectorizada sobre la grilla
+        cruza = ((py[i] > Y) != (py[j] > Y)) & (
+            X < (px[j] - px[i]) * (Y - py[i]) / ((py[j] - py[i]) or 1e-12) + px[i])
+        dentro ^= cruza
+        j = i
+    return dentro
+
+
+def corona_cuadrada(cx: float, cy: float, lado: float) -> np.ndarray:
+    h = lado / 2
+    return np.array([[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]])
+
+
+def distancia_a_corona(g: Grilla, corona: np.ndarray) -> np.ndarray:
+    """Distancia horizontal (m) de cada celda al borde de la corona; 0 dentro."""
+    dentro = mascara_poligono(g, corona)
+    if not dentro.any():
+        raise ValueError("La corona no contiene ninguna celda de la grilla: revise su ubicación o tamaño.")
+    d = distance_transform_edt(~dentro, sampling=g.celda)
+    return np.where(dentro, 0.0, np.maximum(d - g.celda / 2, 0.0))
+
+
+def perfil_escalonado(d: np.ndarray, p: Parametros) -> np.ndarray:
+    """Descenso (m) bajo la corona a distancia d: cara de levante a ángulo de reposo, luego berma."""
+    ta = np.tan(np.radians(p.angulo_reposo))
+    a = p.altura_levante / ta
+    per = a + p.ancho_berma
+    k = np.floor(d / per)
+    r = d - k * per
+    return k * p.altura_levante + np.where(r < a, r * ta, p.altura_levante)
+
+
+def evaluar(g: Grilla, d: np.ndarray, caida: np.ndarray, zc: float, celda2: float) -> float:
+    e = zc - caida - g.z
+    return float(np.nansum(np.where(e > 0, e, 0)) * celda2 / 1e6)
+
+
+def disenar(g: Grilla, corona: np.ndarray, p: Parametros, cota_corona: float | None = None) -> Resultado:
+    """Diseña el botadero. Si cota_corona es None, la ajusta para el volumen requerido."""
+    d = distancia_a_corona(g, corona)
+    caida = perfil_escalonado(d, p)
+    c2 = g.celda ** 2
+    if cota_corona is None:
+        if not p.volumen_requerido:
+            raise ValueError("Indique la cota de corona o el volumen requerido.")
+        lo, hi = np.nanmin(g.z), np.nanmax(g.z) + 3000
+        for _ in range(60):
+            m = (lo + hi) / 2
+            if evaluar(g, d, caida, m, c2) < p.volumen_requerido:
+                lo = m
+            else:
+                hi = m
+        cota_corona = (lo + hi) / 2
+
+    zd = cota_corona - caida
+    e = np.where(np.isfinite(g.z), zd - g.z, np.nan)
+    esp = np.where(e > 0, e, 0.0)
+    pie = esp > 0
+    n = int(pie.sum())
+    pend = g.pendiente()
+    pf = pend[pie & np.isfinite(pend)]
+    clases = {}
+    if pf.size:
+        lims = [("plana <10°", 0, 10), ("moderada 10–25°", 10, 25), ("pronunciada 25–32°", 25, 32), ("extrema >32°", 32, 91)]
+        clases = {k: float(((pf >= a) & (pf < b)).mean() * 100) for k, a, b in lims}
+    borde = bool(pie[0, :].any() or pie[-1, :].any() or pie[:, 0].any() or pie[:, -1].any())
+    h_tot = float(cota_corona - np.nanmin(g.z[pie])) if n else 0.0
+    r = Resultado(
+        cota_corona=float(cota_corona),
+        volumen=float(esp.sum() * c2 / 1e6),
+        huella=n * c2 / 1e4,
+        espesor=esp,
+        z_final=np.where(pie, zd, g.z),
+        altura_max_relleno=float(esp.max()) if n else 0.0,
+        altura_pie_corona=h_tot,
+        n_levantes=int(np.ceil(h_tot / p.altura_levante - 1e-9)) if n else 0,
+        pend_media=float(pf.mean()) if pf.size else 0.0,
+        pend_max=float(pf.max()) if pf.size else 0.0,
+        clases_pend=clases,
+        toca_borde=borde,
+    )
+    r.alertas = _alertas(r, p)
+    return r
+
+
+def _alertas(r: Resultado, p: Parametros) -> list[str]:
+    a = []
+    if r.huella == 0:
+        return ["La corona queda bajo el terreno: suba la cota o mueva la corona."]
+    if r.altura_pie_corona > p.altura_maxima + 0.5:
+        a.append(f"ALTURA: {r.altura_pie_corona:.0f} m de pie a corona ({r.n_levantes} levantes) supera "
+                 f"el máximo geotécnico de {p.altura_maxima:.0f} m.")
+    if r.pend_media >= 10 or r.pend_max >= 15:
+        a.append(f"FUNDACIÓN: pendiente media {r.pend_media:.1f}°, máxima {r.pend_max:.1f}°. Sobre 10–15° "
+                 "la fundación favorece el deslizamiento por la base; requiere caracterización, drenaje "
+                 "basal y análisis de estabilidad (Hawley y Cunning, 2017).")
+    if r.toca_borde:
+        a.append("BORDE: el botadero llega al borde de la topografía; el volumen real necesita más terreno.")
+    if p.volumen_requerido and abs(r.volumen - p.volumen_requerido) / p.volumen_requerido > 0.02:
+        a.append(f"VOLUMEN: capacidad {r.volumen:.1f} Mm³ frente a {p.volumen_requerido:.1f} Mm³ requeridos.")
+    return a
